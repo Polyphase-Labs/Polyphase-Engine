@@ -43,12 +43,40 @@ public:
         FixChoice   mResolved = FixChoice::None;
     };
 
+    // What a non-standard rate does when nobody is there to answer the modal.
+    // Prompt is the normal editor behaviour.
+    enum class AutoChoice
+    {
+        Prompt,
+        Resample,
+        Keep,
+    };
+
+    // One sound resolved without the modal, for the caller to report.
+    struct AutoFix
+    {
+        std::string mSourcePath;
+        FixChoice   mChoice = FixChoice::None;
+        uint32_t    mSrcSampleRate = 0;
+        uint32_t    mDstSampleRate = 0;
+    };
+
     static SoundWaveImportFixupModal* Get();
 
     // Called from SoundWave::Import when the parsed sample rate is non-standard.
     void Enqueue(SoundWave* wave, const std::string& sourcePath);
 
     bool HasPending() const { return !mRows.empty(); }
+
+    // Rows still waiting for a person to pick a fix.
+    uint32_t GetNumUnresolved() const;
+
+    // While not Prompt, Enqueue resolves on the spot and never opens the modal.
+    // Set it only around a synchronous import and put it back to Prompt afterwards.
+    void SetAutoChoice(AutoChoice choice) { mAutoChoice = choice; }
+
+    // Returns what was resolved automatically since the last call, and clears it.
+    std::vector<AutoFix> TakeAutoFixes();
 
     // True while `asset` is enqueued and unresolved. ActionManager skips the
     // import auto-save while this is true; the modal saves after resolving.
@@ -69,6 +97,8 @@ private:
     void SaveRow(const PendingRow& row);
 
     std::vector<PendingRow> mRows;
+    std::vector<AutoFix> mAutoFixes;
+    AutoChoice mAutoChoice = AutoChoice::Prompt;
     bool mModalRequested = false;
 };
 

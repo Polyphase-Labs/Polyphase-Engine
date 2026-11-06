@@ -56,6 +56,31 @@ void TextureImportFixupModal::Enqueue(Texture* tex,
         return;
     }
 
+    if (mAutoChoice != AutoChoice::Prompt)
+    {
+        // Same reasoning as headless: the import comes from something that can't
+        // click a modal, so resolve now and leave the auto-save to the caller.
+        const bool pad = mAutoChoice == AutoChoice::Pad;
+        if (pad)
+            ApplyPad(row);
+        else
+            ApplyResize(row);
+
+        AutoFix fix;
+        fix.mSourcePath = sourcePath;
+        fix.mChoice     = row.mResolved;
+        fix.mSrcWidth   = srcW;
+        fix.mSrcHeight  = srcH;
+        fix.mDstWidth   = pad ? row.mPadWidth : row.mResizeWidth;
+        fix.mDstHeight  = pad ? row.mPadHeight : row.mResizeHeight;
+        mAutoFixes.push_back(std::move(fix));
+
+        LogWarning("TextureImportFixupModal: '%s' is %ux%u (not power-of-two); auto-%s to %ux%u.",
+            sourcePath.c_str(), srcW, srcH, pad ? "padded" : "resized",
+            pad ? row.mPadWidth : row.mResizeWidth, pad ? row.mPadHeight : row.mResizeHeight);
+        return;
+    }
+
     mRows.push_back(std::move(row));
     mModalRequested = true;
 
@@ -66,7 +91,26 @@ void TextureImportFixupModal::Enqueue(Texture* tex,
 void TextureImportFixupModal::Reset()
 {
     mRows.clear();
+    mAutoFixes.clear();
     mModalRequested = false;
+}
+
+uint32_t TextureImportFixupModal::GetNumUnresolved() const
+{
+    uint32_t count = 0;
+    for (const PendingRow& row : mRows)
+    {
+        if (row.mResolved == FixChoice::None)
+            ++count;
+    }
+    return count;
+}
+
+std::vector<TextureImportFixupModal::AutoFix> TextureImportFixupModal::TakeAutoFixes()
+{
+    std::vector<AutoFix> fixes;
+    fixes.swap(mAutoFixes);
+    return fixes;
 }
 
 bool TextureImportFixupModal::IsAwaitingFixup(const Asset* asset) const

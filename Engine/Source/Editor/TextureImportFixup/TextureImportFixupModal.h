@@ -43,6 +43,26 @@ public:
         FixChoice            mResolved = FixChoice::None;
     };
 
+    // What a non-POT image does when nobody is there to answer the modal.
+    // Prompt is the normal editor behaviour.
+    enum class AutoChoice
+    {
+        Prompt,
+        Pad,
+        Resize,
+    };
+
+    // One image resolved without the modal, for the caller to report.
+    struct AutoFix
+    {
+        std::string mSourcePath;
+        FixChoice   mChoice = FixChoice::None;
+        uint32_t    mSrcWidth = 0;
+        uint32_t    mSrcHeight = 0;
+        uint32_t    mDstWidth = 0;
+        uint32_t    mDstHeight = 0;
+    };
+
     static TextureImportFixupModal* Get();
 
     // Called from Texture::Import when stbi_load returns a non-POT image.
@@ -53,6 +73,17 @@ public:
                  uint32_t srcW, uint32_t srcH);
 
     bool HasPending() const { return !mRows.empty(); }
+
+    // Rows still waiting for a person to pick a fix.
+    uint32_t GetNumUnresolved() const;
+
+    // While not Prompt, Enqueue resolves on the spot and never opens the modal.
+    // The row isn't parked, so the import's normal auto-save runs. Set it only
+    // around a synchronous import and put it back to Prompt afterwards.
+    void SetAutoChoice(AutoChoice choice) { mAutoChoice = choice; }
+
+    // Returns what was resolved automatically since the last call, and clears it.
+    std::vector<AutoFix> TakeAutoFixes();
 
     // Returns true if `asset` was enqueued by Texture::Import and the user
     // hasn't resolved the row yet. Callers (e.g. ActionManager) should skip
@@ -77,6 +108,8 @@ private:
     void ApplyCancel(PendingRow& row);
 
     std::vector<PendingRow> mRows;
+    std::vector<AutoFix> mAutoFixes;
+    AutoChoice mAutoChoice = AutoChoice::Prompt;
     bool mModalRequested = false;
 };
 

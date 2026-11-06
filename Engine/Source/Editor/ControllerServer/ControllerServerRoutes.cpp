@@ -28,6 +28,8 @@
 #include "Addons/NativeAddonManager.h"
 #include "DebugLog/DebugLogWindow.h"
 #include "GamePreview/GamePreview.h"
+#include "TextureImportFixup/TextureImportFixupModal.h"
+#include "SoundWaveImportFixup/SoundWaveImportFixupModal.h"
 #include "EditorScreenshot.h"
 #include "OcclusionData.h"
 #include "Renderer.h"
@@ -53,6 +55,26 @@
 #endif
 
 #include "ControllerServerApp.h"
+
+// Nobody can click a modal for a controller import, so for its duration the
+// import dialogs resolve themselves. The import runs synchronously inside the
+// queued command, so nothing else sees the policy.
+struct ScopedImportChoices
+{
+    ScopedImportChoices(TextureImportFixupModal::AutoChoice texture, SoundWaveImportFixupModal::AutoChoice sound)
+    {
+        TextureImportFixupModal::Get()->SetAutoChoice(texture);
+        SoundWaveImportFixupModal::Get()->SetAutoChoice(sound);
+    }
+
+    ~ScopedImportChoices()
+    {
+        TextureImportFixupModal::Get()->SetAutoChoice(TextureImportFixupModal::AutoChoice::Prompt);
+        SoundWaveImportFixupModal::Get()->SetAutoChoice(SoundWaveImportFixupModal::AutoChoice::Prompt);
+        TextureImportFixupModal::Get()->TakeAutoFixes();
+        SoundWaveImportFixupModal::Get()->TakeAutoFixes();
+    }
+};
 
 // ---------------------------------------------------------------------------
 // JSON Helpers
@@ -1652,7 +1674,14 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
     //
     // Body: { "path": "<file>",  ["scene": true],  ["sceneName": "..."],
     //         [import{Meshes,Materials,Textures,Lights,Cameras}: bool],
-    //         [enableCollision: bool], [applyGltfExtras: bool] }
+    //         [enableCollision: bool], [applyGltfExtras: bool],
+    //         ["nonPowerOfTwo": "resize"|"pad"], ["sampleRate": "resample"|"keep"] }
+    //
+    // No import here waits on a dialog. nonPowerOfTwo (default resize) answers the
+    // non-power-of-two texture modal and sampleRate (default resample) answers the
+    // non-44.1 kHz sound modal, for the file and anything it pulls in, such as a
+    // model's textures. Whatever got changed comes back in "fixups". "pendingDialogs"
+    // counts rows someone left open in those modals; they don't affect this import.
     //
     // Default: single-asset import (one StaticMesh per primitive for meshes),
     // matching the editor's "As Multiple Objects" behavior with no options.
@@ -1679,6 +1708,26 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
 
             std::string path = parsed["path"].s();
             bool wantScene = parsed.has("scene") && parsed["scene"].b();
+
+            TextureImportFixupModal::AutoChoice textureChoice = TextureImportFixupModal::AutoChoice::Resize;
+            if (parsed.has("nonPowerOfTwo"))
+            {
+                const std::string choice = parsed["nonPowerOfTwo"].s();
+                if (choice == "pad") textureChoice = TextureImportFixupModal::AutoChoice::Pad;
+                else if (choice != "resize") return ErrorJson("nonPowerOfTwo must be resize or pad, not: " + choice).dump();
+            }
+
+            SoundWaveImportFixupModal::AutoChoice soundChoice = SoundWaveImportFixupModal::AutoChoice::Resample;
+            if (parsed.has("sampleRate"))
+            {
+                const std::string choice = parsed["sampleRate"].s();
+                if (choice == "keep") soundChoice = SoundWaveImportFixupModal::AutoChoice::Keep;
+                else if (choice != "resample") return ErrorJson("sampleRate must be resample or keep, not: " + choice).dump();
+            }
+
+            const uint32_t dialogsBefore = TextureImportFixupModal::Get()->GetNumUnresolved() +
+                                           SoundWaveImportFixupModal::Get()->GetNumUnresolved();
+            ScopedImportChoices importChoices(textureChoice, soundChoice);
 
             if (parsed.has("directory"))
             {
@@ -1749,10 +1798,47 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
                 }
             }
 
+            // An import that still parked a row hasn't finished: the asset has no
+            // pixels or .oct until someone answers. Say so instead of reporting success.
+            const uint32_t dialogsAfter = TextureImportFixupModal::Get()->GetNumUnresolved() +
+                                          SoundWaveImportFixupModal::Get()->GetNumUnresolved();
+            if (dialogsAfter > dialogsBefore)
+            {
+                crow::json::wvalue pending = ErrorJson("Import is waiting on an editor dialog: " + path);
+                pending["pendingDialogs"] = dialogsAfter;
+                return pending.dump();
+            }
+
+            crow::json::wvalue::list fixups;
+            for (const TextureImportFixupModal::AutoFix& fix : TextureImportFixupModal::Get()->TakeAutoFixes())
+            {
+                using FixChoice = TextureImportFixupModal::FixChoice;
+                crow::json::wvalue item;
+                item["kind"] = "nonPowerOfTwo";
+                item["source"] = fix.mSourcePath;
+                item["choice"] = fix.mChoice == FixChoice::Padded ? "padded" : fix.mChoice == FixChoice::Resized ? "resized" : "failed";
+                item["from"] = crow::json::wvalue::list{ fix.mSrcWidth, fix.mSrcHeight };
+                item["to"] = crow::json::wvalue::list{ fix.mDstWidth, fix.mDstHeight };
+                fixups.push_back(std::move(item));
+            }
+            for (const SoundWaveImportFixupModal::AutoFix& fix : SoundWaveImportFixupModal::Get()->TakeAutoFixes())
+            {
+                using FixChoice = SoundWaveImportFixupModal::FixChoice;
+                crow::json::wvalue item;
+                item["kind"] = "sampleRate";
+                item["source"] = fix.mSourcePath;
+                item["choice"] = fix.mChoice == FixChoice::Resampled ? "resampled" : fix.mChoice == FixChoice::Kept ? "kept" : "failed";
+                item["from"] = fix.mSrcSampleRate;
+                item["to"] = fix.mDstSampleRate;
+                fixups.push_back(std::move(item));
+            }
+
             crow::json::wvalue j;
             j["success"] = true;
             j["name"] = imported->GetName();
             j["type"] = imported->GetTypeName();
+            j["fixups"] = std::move(fixups);
+            j["pendingDialogs"] = dialogsAfter;
             return j.dump();
         });
 

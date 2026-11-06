@@ -48,6 +48,29 @@ void SoundWaveImportFixupModal::Enqueue(SoundWave* wave, const std::string& sour
         return;
     }
 
+    if (mAutoChoice != AutoChoice::Prompt)
+    {
+        // Same reasoning as headless: the import comes from something that can't
+        // click a modal, so resolve now and leave the auto-save to the caller.
+        const uint32_t srcRate = row.mSrcSampleRate;
+        if (mAutoChoice == AutoChoice::Resample)
+            ApplyResample(row);
+        else
+            ApplyKeep(row);
+
+        // A failed resample falls back to Keep, so report what actually happened.
+        AutoFix fix;
+        fix.mSourcePath    = sourcePath;
+        fix.mChoice        = row.mResolved;
+        fix.mSrcSampleRate = srcRate;
+        fix.mDstSampleRate = wave->GetSampleRate();
+        mAutoFixes.push_back(std::move(fix));
+
+        LogWarning("SoundWaveImportFixupModal: '%s' is %u Hz; auto-resolved to %u Hz.",
+            sourcePath.c_str(), srcRate, wave->GetSampleRate());
+        return;
+    }
+
     mRows.push_back(std::move(row));
     mModalRequested = true;
 
@@ -58,7 +81,26 @@ void SoundWaveImportFixupModal::Enqueue(SoundWave* wave, const std::string& sour
 void SoundWaveImportFixupModal::Reset()
 {
     mRows.clear();
+    mAutoFixes.clear();
     mModalRequested = false;
+}
+
+uint32_t SoundWaveImportFixupModal::GetNumUnresolved() const
+{
+    uint32_t count = 0;
+    for (const PendingRow& row : mRows)
+    {
+        if (row.mResolved == FixChoice::None)
+            ++count;
+    }
+    return count;
+}
+
+std::vector<SoundWaveImportFixupModal::AutoFix> SoundWaveImportFixupModal::TakeAutoFixes()
+{
+    std::vector<AutoFix> fixes;
+    fixes.swap(mAutoFixes);
+    return fixes;
 }
 
 bool SoundWaveImportFixupModal::IsAwaitingFixup(const Asset* asset) const
