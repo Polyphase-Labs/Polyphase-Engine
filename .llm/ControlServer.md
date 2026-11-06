@@ -47,6 +47,11 @@ HTTP Client (curl/Python/Agent)
 
 Singleton: `NetworkModule::Get()`. Registered as root module in `PreferencesManager::Create()`.
 
+## Command Line
+
+- `-controller [port]`: starts the server with the normal windowed editor, whatever the preference says. Listens on `127.0.0.1` only and doesn't change the saved preference. No port = the port from Preferences. Use this when a tool launches the editor and needs screenshots.
+- `-project <path> -serve [port]`: headless service, no window. Scene, node, asset and play routes work; `/api/screenshot*` and `/api/log` don't, because nothing renders and the log window never fills.
+
 ## REST Endpoints
 
 ### Scene

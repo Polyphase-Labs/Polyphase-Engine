@@ -485,6 +485,13 @@ struct EngineConfig
     bool mHeadlessService = false;
     int32_t mServicePort = 7890;                // matches NetworkModule's default port
 
+    // -controller [port]: start the REST controller with the normal windowed
+    // editor, whatever the Network preference says, so a tool that launches
+    // the editor can drive it. Bound to loopback only. The saved preference
+    // is left alone. Port 0 = use the port from Preferences.
+    bool mControllerServer = false;
+    int32_t mControllerPort = 0;
+
     // Set when the editor was launched with --addon-recovery=<pid>. Value is
     // the PID of the prior editor process whose sentinel JSON we should look
     // for. EditorMain reads this on startup and triggers the addon-recovery

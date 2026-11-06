@@ -22,7 +22,8 @@ public:
     static void Destroy();
     static ControllerServer* Get();
 
-    void Start(int port);
+    // bindAddress null = Crow's default, every network interface.
+    void Start(int port, const char* bindAddress = nullptr);
     void Stop();
     void Restart(int port);
     bool IsRunning() const;

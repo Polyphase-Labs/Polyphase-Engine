@@ -65,7 +65,7 @@ ControllerServer* ControllerServer::Get()
     return sInstance;
 }
 
-void ControllerServer::Start(int port)
+void ControllerServer::Start(int port, const char* bindAddress)
 {
     if (mRunning.load())
     {
@@ -78,6 +78,10 @@ void ControllerServer::Start(int port)
     // Don't let Crow register signal handlers (would interfere with editor)
     mImpl->mApp->signal_clear();
     mImpl->mApp->port(static_cast<uint16_t>(mPort));
+    if (bindAddress != nullptr)
+    {
+        mImpl->mApp->bindaddr(bindAddress);
+    }
     mImpl->mApp->loglevel(crow::LogLevel::Warning);
 
     // Register all REST endpoints

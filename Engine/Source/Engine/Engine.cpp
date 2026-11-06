@@ -536,6 +536,17 @@ void ReadCommandLineArgs(int32_t argc, char** argv)
                 ++i;
             }
         }
+        else if (strcmp(argv[i], "-controller") == 0)
+        {
+            sEngineConfig.mControllerServer = true;
+
+            // Optional port, e.g. "-controller 8080", same form as -serve.
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+            {
+                sEngineConfig.mControllerPort = atoi(argv[i + 1]);
+                ++i;
+            }
+        }
         else if (strcmp(argv[i], "-build") == 0)
         {
             OCT_ASSERT(i + 1 < argc);

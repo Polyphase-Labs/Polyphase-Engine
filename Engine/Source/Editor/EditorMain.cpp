@@ -652,7 +652,21 @@ void EditorMain(int32_t argc, char** argv)
 
     // Auto-start controller server if enabled in preferences (must be after PreferencesManager::Create)
     NetworkModule* netModule = NetworkModule::Get();
-    if (netModule && netModule->GetControllerServerEnabled())
+    if (engineConfig->mControllerServer)
+    {
+        // -controller wins over the preference, and only listens on this machine.
+        int controllerPort = engineConfig->mControllerPort;
+        if (controllerPort <= 0)
+        {
+            controllerPort = netModule ? netModule->GetPort() : engineConfig->mServicePort;
+        }
+        ControllerServer::Get()->Start(controllerPort, "127.0.0.1");
+        if (netModule)
+        {
+            ControllerServer::Get()->SetLogRequests(netModule->GetLogRequests());
+        }
+    }
+    else if (netModule && netModule->GetControllerServerEnabled())
     {
         ControllerServer::Get()->Start(netModule->GetPort());
         ControllerServer::Get()->SetLogRequests(netModule->GetLogRequests());
