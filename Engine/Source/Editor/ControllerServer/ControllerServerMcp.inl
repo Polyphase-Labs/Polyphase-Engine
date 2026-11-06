@@ -24,9 +24,9 @@ static const std::vector<McpTool>& GetMcpTools()
 {
     static const std::vector<McpTool> kMcpTools =
     {
-        { "project", "The open project. info: path and name. open: path to a .octp. new: path to a new folder, scene for the starting scene, and it opens there. Most tools need a project open.",
-          R"("path":{"type":"string"},"scene":{"type":"string"})",
-          { { "info", "GET", "/api/project" }, { "open", "POST", "/api/project/open" }, { "new", "POST", "/api/project/new" } } },
+        { "project", "The open project. info: path and name. open: path to a .octp; it returns once the project is open. new: path to a new folder, scene for the starting scene, and it opens there. settings: read Config.ini values. set_settings: defaultScene, defaultEditorScene, windowWidth, windowHeight, fullscreen; the Game Preview and the window during play follow the size. Most tools need a project open.",
+          R"("path":{"type":"string"},"scene":{"type":"string"},"defaultScene":{"type":"string"},"defaultEditorScene":{"type":"string"},"windowWidth":{"type":"integer"},"windowHeight":{"type":"integer"},"fullscreen":{"type":"boolean"})",
+          { { "info", "GET", "/api/project" }, { "open", "POST", "/api/project/open" }, { "new", "POST", "/api/project/new" }, { "settings", "GET", "/api/project/settings" }, { "set_settings", "PUT", "/api/project/settings" } } },
 
         { "types", "What exists. nodes: node and asset type names. editors: timeline track, clip and graph node types. keys: key names for the input tool.",
           "",
@@ -44,8 +44,8 @@ static const std::vector<McpTool>& GetMcpTools()
           R"("node":{"type":"string"},"name":{"type":"string"},"value":{},"index":{"type":"integer"},"count":{"type":"integer"})",
           { { "get", "GET", "/api/nodes/{node}/properties" }, { "set", "PUT", "/api/nodes/{node}/properties" }, { "resize", "POST", "/api/nodes/{node}/properties/resize" }, { "script_get", "GET", "/api/nodes/{node}/script-properties" }, { "script_set", "PUT", "/api/nodes/{node}/script-properties" } } },
 
-        { "assets", "Project assets. list: type, prefix, engine. get, save, delete: asset. create: type, name, directory (empty = asset root). import: path to a file on disk (png, jpg, bmp, tga, glb, gltf, fbx, dae, obj, wav, ttf, xml), scene true to import a model as a scene, sceneName, directory. Import never waits on a dialog: nonPowerOfTwo resize (default) or pad decides textures that aren't power-of-two, sampleRate resample (default) or keep decides sounds that aren't 44.1 kHz, and the result lists what changed in fixups. mkdir: path.",
-          R"("asset":{"type":"string"},"type":{"type":"string"},"prefix":{"type":"string"},"engine":{"type":"integer"},"name":{"type":"string"},"directory":{"type":"string"},"path":{"type":"string"},"scene":{"type":"boolean"},"sceneName":{"type":"string"},"nonPowerOfTwo":{"type":"string","enum":["resize","pad"]},"sampleRate":{"type":"string","enum":["resample","keep"]})",
+        { "assets", "Project assets. list: type, prefix, engine. get, save, delete: asset. create: type, name, directory (empty = asset root). import: path to a file on disk (png, jpg, bmp, tga, glb, gltf, fbx, dae, obj, wav, ttf, xml), scene true to import a model as a scene, sceneName, directory, shareAssets true to reuse materials and textures across models in sharedFolder (one folder name, beside the scene folders; embedded textures collide by name there). The open scene stays open. Import never waits on a dialog: nonPowerOfTwo resize (default) or pad decides textures that aren't power-of-two, sampleRate resample (default) or keep decides sounds that aren't 44.1 kHz, and the result lists what changed in fixups. mkdir: path.",
+          R"("asset":{"type":"string"},"type":{"type":"string"},"prefix":{"type":"string"},"engine":{"type":"integer"},"name":{"type":"string"},"directory":{"type":"string"},"path":{"type":"string"},"scene":{"type":"boolean"},"sceneName":{"type":"string"},"shareAssets":{"type":"boolean"},"sharedFolder":{"type":"string"},"nonPowerOfTwo":{"type":"string","enum":["resize","pad"]},"sampleRate":{"type":"string","enum":["resample","keep"]})",
           { { "list", "GET", "/api/assets" }, { "get", "GET", "/api/assets/{asset}" }, { "create", "POST", "/api/assets" }, { "import", "POST", "/api/assets/import" }, { "save", "POST", "/api/assets/{asset}/save" }, { "delete", "POST", "/api/assets/{asset}/delete" }, { "mkdir", "POST", "/api/assets/directories" } } },
 
         { "asset_properties", "An asset's properties, same shape as node_properties. get. set: name, value, index. resize: name, count. Save afterwards with assets save.",

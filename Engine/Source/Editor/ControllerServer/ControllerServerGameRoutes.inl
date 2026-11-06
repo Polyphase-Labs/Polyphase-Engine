@@ -232,6 +232,46 @@ static crow::response RunOnMainThread(ControllerServer* server, Fn fn)
     return crow::response(200, "application/json", WaitForCommand(future));
 }
 
+// Paths inside a batch never went through the HTTP layer, so a client that encodes
+// a node name the way it would for a real request needs it decoded here.
+static std::string UrlDecode(const std::string& text)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (size_t i = 0; i < text.size(); ++i)
+    {
+        if (text[i] == '%' && i + 2 < text.size() && isxdigit((unsigned char)text[i + 1]) && isxdigit((unsigned char)text[i + 2]))
+        {
+            out += char(std::stoi(text.substr(i + 1, 2), nullptr, 16));
+            i += 2;
+        }
+        else
+        {
+            out += text[i];
+        }
+    }
+    return out;
+}
+
+// The Game Preview, and the window during play, follow the project size. Its
+// "Project Settings" preset needs the config's project path, which only the -project
+// argument sets, so a project opened any other way fell back to the build target's size.
+static void ApplyProjectPreview()
+{
+    EngineConfig* config = GetMutableEngineConfig();
+    if (config->mProjectPath.empty())
+    {
+        config->mProjectPath = GetEngineState()->mProjectPath;
+    }
+    GetGamePreview()->ApplyProjectDefaults();
+}
+
+static bool SameProjectPath(const std::string& a, const std::string& b)
+{
+    std::error_code error;
+    return !a.empty() && !b.empty() && std::filesystem::equivalent(a, b, error) && !error;
+}
+
 static std::string SuccessJson()
 {
     crow::json::wvalue j;
@@ -417,7 +457,7 @@ static void RegisterGameRoutes(ControllerApp& app, ControllerServer* server)
             crow::request sub;
             sub.method = ::method_from_string(std::string(item["method"].s()).c_str());
             sub.raw_url = path;
-            sub.url = path.substr(0, path.find('?'));
+            sub.url = UrlDecode(path.substr(0, path.find('?')));
             sub.url_params = crow::query_string(path);
             sub.body = item.has("body") ? crow::json::wvalue(item["body"]).dump() : "";
 
@@ -835,7 +875,20 @@ static void RegisterGameRoutes(ControllerApp& app, ControllerServer* server)
                         {
                             return ErrorJson("Button out of range").dump();
                         }
-                        sGamepadButtons.push_back({ gamepad, button, heldFrames });
+                        // One entry per button, or an "up" leaves the earlier "down" holding it.
+                        bool found = false;
+                        for (ControllerGamepadButton& held : sGamepadButtons)
+                        {
+                            if (held.mGamepad == gamepad && held.mButton == button)
+                            {
+                                held.mFramesLeft = heldFrames;
+                                found = true;
+                            }
+                        }
+                        if (!found)
+                        {
+                            sGamepadButtons.push_back({ gamepad, button, heldFrames });
+                        }
                     }
                 }
                 else
@@ -1006,8 +1059,9 @@ static void RegisterGameRoutes(ControllerApp& app, ControllerServer* server)
     CROW_ROUTE(app, "/api/project/open").methods("POST"_method)
     ([server](const crow::request& req)
     {
+        RETURN_IF_SHUTTING_DOWN(server);
         std::string body = req.body;
-        return RunOnMainThread(server, [body]() -> std::string
+        auto request = server->QueueCommand([body]() -> std::string
         {
             auto parsed = crow::json::load(body);
             if (!parsed || !parsed.has("path"))
@@ -1015,7 +1069,119 @@ static void RegisterGameRoutes(ControllerApp& app, ControllerServer* server)
                 return ErrorJson("Missing 'path'").dump();
             }
             const std::string path = parsed["path"].s();
+            if (!SYS_DoesFileExist(path.c_str(), false))
+            {
+                return ErrorJson("Project not found: " + path).dump();
+            }
+            // OpenProject closes the open scenes first, which never finishes during play.
+            if (GetEditorState()->mPlayInEditor)
+            {
+                return ErrorJson("Stop play before opening a project").dump();
+            }
+            if (SameProjectPath(GetEngineState()->mProjectPath, path))
+            {
+                GetProjectSelectWindow()->Close();
+                crow::json::wvalue j;
+                j["success"] = true;
+                j["project"] = GetEngineState()->mProjectPath;
+                j["alreadyOpen"] = true;
+                return j.dump();
+            }
             ActionManager::Get()->RequestOpenProject(path.c_str());
+            if (!GetEditorState()->mOpenProjectAtEndOfFrame)
+            {
+                return ErrorJson("The editor is busy and didn't take the request; try again").dump();
+            }
+            return SuccessJson();
+        });
+        const std::string requested = WaitForCommand(request);
+        if (requested.find("\"error\"") != std::string::npos || requested.find("alreadyOpen") != std::string::npos)
+        {
+            return crow::response(200, "application/json", requested);
+        }
+        const std::string wantedPath = crow::json::load(body)["path"].s();
+
+        // The open happens at the end of a frame. Answer once it has, so the next call
+        // can rely on the project, rather than failing with "no project is open".
+        // Loading pumps frames, so these checks also run in the middle of it: wait until
+        // the path has landed, and until it has stayed quiet for a few checks in a row.
+        int32_t settled = 0;
+        for (int32_t attempt = 0; attempt < 600; ++attempt)
+        {
+            RETURN_IF_SHUTTING_DOWN(server);
+            auto check = server->QueueCommand([wantedPath, &settled]() -> std::string
+            {
+                if (GetEditorState()->mOpenProjectAtEndOfFrame || EditorProgress::IsActive() ||
+                    !SameProjectPath(GetEngineState()->mProjectPath, wantedPath))
+                {
+                    settled = 0;
+                    return "";
+                }
+                if (++settled < 3)
+                {
+                    return "";
+                }
+                GetProjectSelectWindow()->Close();
+                ApplyProjectPreview();
+                crow::json::wvalue j;
+                j["success"] = true;
+                j["project"] = GetEngineState()->mProjectPath;
+                return j.dump();
+            });
+            const std::string done = WaitForCommand(check);
+            if (!done.empty())
+            {
+                return crow::response(200, "application/json", done);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+        return crow::response(200, "application/json", ErrorJson("Timed out waiting for the project to open").dump());
+    });
+
+    // Project settings the editor keeps in Config.ini.
+    CROW_ROUTE(app, "/api/project/settings").methods("GET"_method)
+    ([server](const crow::request&)
+    {
+        return RunOnMainThread(server, []() -> std::string
+        {
+            const EngineConfig* config = GetEngineConfig();
+            crow::json::wvalue j;
+            j["defaultScene"] = config->mDefaultScene;
+            j["defaultEditorScene"] = config->mDefaultEditorScene;
+            j["windowWidth"] = config->mWindowWidth;
+            j["windowHeight"] = config->mWindowHeight;
+            j["fullscreen"] = config->mFullscreen;
+            return j.dump();
+        });
+    });
+
+    CROW_ROUTE(app, "/api/project/settings").methods("PUT"_method)
+    ([server](const crow::request& req)
+    {
+        std::string body = req.body;
+        return RunOnMainThread(server, [body]() -> std::string
+        {
+            auto parsed = crow::json::load(body);
+            if (!parsed)
+            {
+                return ErrorJson("Invalid JSON body").dump();
+            }
+            EngineConfig* config = GetMutableEngineConfig();
+            for (const char* key : { "defaultScene", "defaultEditorScene" })
+            {
+                if (parsed.has(key) && AssetManager::Get()->GetAssetStub(parsed[key].s()) == nullptr)
+                {
+                    return ErrorJson("Scene not found: " + std::string(parsed[key].s())).dump();
+                }
+            }
+            if (parsed.has("defaultScene")) config->mDefaultScene = parsed["defaultScene"].s();
+            if (parsed.has("defaultEditorScene")) config->mDefaultEditorScene = parsed["defaultEditorScene"].s();
+            if (parsed.has("windowWidth")) config->mWindowWidth = int32_t(parsed["windowWidth"].i());
+            if (parsed.has("windowHeight")) config->mWindowHeight = int32_t(parsed["windowHeight"].i());
+            if (parsed.has("fullscreen")) config->mFullscreen = parsed["fullscreen"].b();
+            WriteEngineConfig();
+
+            ApplyProjectPreview();
             return SuccessJson();
         });
     });
@@ -1034,6 +1200,7 @@ static void RegisterGameRoutes(ControllerApp& app, ControllerServer* server)
             const std::string path = parsed["path"].s();
             const std::string scene = parsed.has("scene") ? std::string(parsed["scene"].s()) : "SC_Default";
             ActionManager::Get()->CreateNewProject(path.c_str(), false, scene.c_str());
+            GetProjectSelectWindow()->Close();
 
             // Land in the starting scene, ready to work in.
             Asset* sceneAsset = LoadAsset(scene);

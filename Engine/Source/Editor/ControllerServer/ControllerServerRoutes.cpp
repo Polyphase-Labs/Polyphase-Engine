@@ -28,6 +28,8 @@
 #include "Addons/NativeAddonManager.h"
 #include "DebugLog/DebugLogWindow.h"
 #include "GamePreview/GamePreview.h"
+#include "ProjectSelect/ProjectSelectWindow.h"
+#include "EditorImgui.h"
 #include "TextureImportFixup/TextureImportFixupModal.h"
 #include "SoundWaveImportFixup/SoundWaveImportFixupModal.h"
 #include "EditorScreenshot.h"
@@ -37,6 +39,7 @@
 #include "Nodes/3D/Camera3d.h"
 
 #include <chrono>
+#include <thread>
 
 #include <cstdlib>
 #include <vector>
@@ -1776,17 +1779,43 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
                 if (parsed.has("shareAssets"))     opts.mShareAssets     = parsed["shareAssets"].b();
                 if (parsed.has("sharedFolder"))    opts.mSharedAssetDir  = parsed["sharedFolder"].s();
 
+                // The shared folder is one folder beside the scene folders. A nested
+                // path makes the materials fail to write, and the import still succeeds.
+                if (opts.mSharedAssetDir.find_first_of("/\\") != std::string::npos)
+                {
+                    return ErrorJson("sharedFolder is a single folder name, not a path: " + opts.mSharedAssetDir).dump();
+                }
+
                 // ImportScene creates its folder under the current asset dir and
                 // then sets the current dir to that new folder on exit. Capture and
                 // restore it so a batch of scene imports lands as siblings rather
                 // than nesting each sector inside the previous one.
                 AssetDir* prevDir = GetEditorState()->GetAssetDirectory();
+                EditScene* openScene = GetEditorState()->GetEditScene();
+                SceneRef prevScene = openScene != nullptr ? openScene->mSceneAsset : SceneRef();
                 imported = ActionManager::Get()->ImportScene(opts);
                 GetEditorState()->SetAssetDirectory(prevDir, true);
 
                 if (imported == nullptr)
                 {
                     return ErrorJson("Failed to import scene: " + path).dump();
+                }
+
+                // ImportScene opens what it made. A caller importing a batch of models
+                // keeps working in its own scene, and later node calls must not land
+                // in the last import.
+                Scene* restore = prevScene.Get<Scene>();
+                if (restore != nullptr && restore != imported)
+                {
+                    std::vector<EditScene>& scenes = GetEditorState()->mEditScenes;
+                    for (int32_t i = int32_t(scenes.size()) - 1; i >= 0; --i)
+                    {
+                        if (scenes[i].mSceneAsset.Get<Scene>() == imported)
+                        {
+                            GetEditorState()->CloseEditScene(i);
+                        }
+                    }
+                    GetEditorState()->OpenEditScene(restore);
                 }
             }
             else
@@ -2142,10 +2171,18 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
                 return ErrorJson("Asset not found: " + assetName).dump();
             }
 
-            bool ok = AssetManager::Get()->PurgeAsset(assetName.c_str());
-            if (!ok)
+            // The editor's delete: PurgeAsset alone only forgets the asset, so its
+            // .oct stayed on disk and the asset came back on the next project load.
+            AssetStub* stub = AssetManager::Get()->GetAssetStub(assetName);
+            if (stub == nullptr)
             {
-                return ErrorJson("Failed to purge asset: " + assetName).dump();
+                return ErrorJson("Failed to delete asset: " + assetName).dump();
+            }
+            const std::string assetPath = stub->mPath;
+            ActionManager::Get()->DeleteAsset(stub);
+            if (SYS_DoesFileExist(assetPath.c_str(), false))
+            {
+                return ErrorJson("Asset removed but its file is still on disk: " + assetPath).dump();
             }
 
             crow::json::wvalue j;
