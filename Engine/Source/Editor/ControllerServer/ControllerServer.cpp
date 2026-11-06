@@ -29,6 +29,7 @@
 
 #include "ControllerServerApp.h"
 #include "Engine.h"
+#include "Preferences/Network/NetworkModule.h"
 
 // PIMPL implementation — owns the Crow app instance
 struct ControllerServerImpl
@@ -68,6 +69,17 @@ ControllerServer* ControllerServer::Get()
     return sInstance;
 }
 
+// Crow's workers can't read these safely, so the main thread publishes them.
+static void UpdateGuardState()
+{
+    ControllerRequestGuard::sProjectOpen.store(!GetEngineState()->mProjectPath.empty());
+    // Opening a project reloads the engine config, so -mcp has to be remembered from launch.
+    static bool sLaunchedWithMcp = false;
+    sLaunchedWithMcp = sLaunchedWithMcp || GetEngineConfig()->mMcpServer;
+    NetworkModule* network = NetworkModule::Get();
+    ControllerRequestGuard::sMcpEnabled.store(sLaunchedWithMcp || (network != nullptr && network->GetMcpEnabled()));
+}
+
 void ControllerServer::Start(int port)
 {
     if (mRunning.load())
@@ -93,7 +105,7 @@ void ControllerServer::Start(int port)
     RegisterRoutes(mImpl->mApp.get(), this);
 
     mRunning.store(true);
-    ControllerRequestGuard::sProjectOpen.store(!GetEngineState()->mProjectPath.empty());
+    UpdateGuardState();
     mServerFuture = mImpl->mApp->run_async();
     SetPostInputUpdateCallback(&ControllerInputTick);
 
@@ -232,7 +244,7 @@ std::future<std::string> ControllerServer::QueueCommand(std::function<std::strin
 
 void ControllerServer::Tick()
 {
-    ControllerRequestGuard::sProjectOpen.store(!GetEngineState()->mProjectPath.empty());
+    UpdateGuardState();
     ControllerGameTick();
 
     std::queue<std::unique_ptr<ControllerCommand>> batch;

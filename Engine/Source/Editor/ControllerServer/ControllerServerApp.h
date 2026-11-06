@@ -26,11 +26,12 @@ struct ControllerRequestGuard
 
     // Written each main-thread tick. Crow's workers can't read the project path safely.
     static inline std::atomic<bool> sProjectOpen{ false };
+    static inline std::atomic<bool> sMcpEnabled{ false };
 
     // What still works from the startup screen: everything else needs a project.
     static bool WorksWithoutProject(const std::string& url)
     {
-        return url.rfind("/api/project", 0) == 0 || url.rfind("/api/types", 0) == 0 || url == "/api/log"
+        return url == "/mcp" || url.rfind("/api/project", 0) == 0 || url.rfind("/api/types", 0) == 0 || url == "/api/log"
             || url == "/api/preferences" || url == "/api/screenshot/editor";
     }
 

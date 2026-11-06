@@ -534,6 +534,7 @@ static void LogRequest(ControllerServer* server, const char* method, const char*
 
 #include "ControllerServerGameRoutes.inl"
 #include "ControllerServerWorldRoutes.inl"
+#include "ControllerServerMcp.inl"
 
 void RegisterRoutes(void* appPtr, ControllerServer* server)
 {
@@ -541,6 +542,7 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
 
     RegisterGameRoutes(app, server);
     RegisterWorldRoutes(app, server);
+    RegisterMcpRoutes(app, server);
 
     // ------------------------------------------------------------------
     // GET /api/scene — Current scene info

@@ -92,6 +92,14 @@ void NetworkModule::Render()
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Log each incoming REST request to the debug log.");
 
     ImGui::Spacing();
+
+    if (Polyphase::Checkbox("MCP Server", &mMcpEnabled))
+    {
+        changed = true;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Let AI agents drive the editor over MCP at http://127.0.0.1:<port>/mcp. Needs the controller server running.");
+
+    ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
 
@@ -172,6 +180,7 @@ void NetworkModule::LoadSettings(const rapidjson::Document& doc)
     mControllerServerEnabled = JsonSettings::GetBool(doc, "controllerServerEnabled", false);
     mPort = JsonSettings::GetInt(doc, "port", 7890);
     mLogRequests = JsonSettings::GetBool(doc, "logRequests", false);
+    mMcpEnabled = JsonSettings::GetBool(doc, "mcpEnabled", false);
 
     mPort = std::clamp(mPort, 1024, 65535);
 }
@@ -181,6 +190,7 @@ void NetworkModule::SaveSettings(rapidjson::Document& doc)
     JsonSettings::SetBool(doc, "controllerServerEnabled", mControllerServerEnabled);
     JsonSettings::SetInt(doc, "port", mPort);
     JsonSettings::SetBool(doc, "logRequests", mLogRequests);
+    JsonSettings::SetBool(doc, "mcpEnabled", mMcpEnabled);
 }
 
 #endif

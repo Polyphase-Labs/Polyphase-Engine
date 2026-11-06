@@ -542,9 +542,10 @@ void ReadCommandLineArgs(int32_t argc, char** argv)
             sEngineConfig.mControllerBind = argv[i + 1];
             ++i;
         }
-        else if (strcmp(argv[i], "-controller") == 0)
+        else if (strcmp(argv[i], "-controller") == 0 || strcmp(argv[i], "-mcp") == 0)
         {
             sEngineConfig.mControllerServer = true;
+            sEngineConfig.mMcpServer = sEngineConfig.mMcpServer || strcmp(argv[i], "-mcp") == 0;
 
             // Optional port, e.g. "-controller 8080", same form as -serve.
             if (i + 1 < argc && argv[i + 1][0] != '-')

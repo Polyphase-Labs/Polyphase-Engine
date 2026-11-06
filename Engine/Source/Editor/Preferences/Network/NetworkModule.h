@@ -26,6 +26,7 @@ public:
     bool GetControllerServerEnabled() const { return mControllerServerEnabled; }
     int GetPort() const { return mPort; }
     bool GetLogRequests() const { return mLogRequests; }
+    bool GetMcpEnabled() const { return mMcpEnabled; }
 
     void SetControllerServerEnabled(bool enabled);
     void SetPort(int port);
@@ -37,6 +38,7 @@ private:
     bool mControllerServerEnabled = false;
     int mPort = 7890;
     bool mLogRequests = false;
+    bool mMcpEnabled = false;
 
     static NetworkModule* sInstance;
 };

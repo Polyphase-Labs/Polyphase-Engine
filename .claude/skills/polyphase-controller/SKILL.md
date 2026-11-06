@@ -26,6 +26,7 @@ running editor's REST server, this skill does not apply.
 
 1. **Editor is running** in a project. The controller server is **EDITOR-only**.
 2. **Server enabled** in `Preferences → Network → Controller Server Enabled` (defaults to OFF), or launch the editor with `-controller [port]`, which turns it on for that run. It listens on `127.0.0.1` unless launched with `-bind`.
+   For MCP clients, use `-mcp [port]` or Preferences → Network → MCP Server, and connect to `http://127.0.0.1:<port>/mcp`.
    A project must be open: most routes answer 403 until then. Use `POST /api/project/open` or `/api/project/new`.
 3. **Default port** is `7890` (configurable in the same Preferences pane).
 4. **Smoke test** before doing real work:

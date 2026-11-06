@@ -53,6 +53,10 @@ Singleton: `NetworkModule::Get()`. Registered as root module in `PreferencesMana
 - `-bind <address>`: where the server listens. Default `127.0.0.1`, for the Preferences server and `-serve` too. Anything else opens it to the network; `/api/lua/eval`, `/api/scripts/write` and `/api/input` stay refused.
 - `-project <path> -serve [port]`: headless service, no window. Scene, node, asset and play routes work; `/api/screenshot*` and `/api/log` don't, because nothing renders and the log window never fills.
 
+## MCP
+
+`POST /mcp` is a stateless Streamable HTTP MCP server on the same port, off by default. Turn it on with Preferences > Network > MCP Server, or launch with `-mcp [port]`, which also starts the controller. `ControllerServerMcp.inl` holds the tools: each action is a table row pointing at a REST route, so add a route, then add a row. Tools group routes by subject to keep the list short. REST stays as the layer underneath, and addon routes keep working.
+
 ## Request Guard
 
 `ControllerRequestGuard` (`ControllerServerApp.h`) runs before every route, addon routes included. It answers 403 to anything with an `Origin` header, because a web page can POST to localhost without a preflight and the server can run Lua. On loopback it also checks `Host`, which stops DNS rebinding. With no project open, only `/api/project*`, `/api/types*`, `/api/log`, `/api/preferences` and `/api/screenshot/editor` work.

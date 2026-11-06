@@ -492,6 +492,9 @@ struct EngineConfig
     bool mControllerServer = false;
     int32_t mControllerPort = 0;
 
+    // -mcp [port]: same as -controller, and turns on the MCP endpoint for this run.
+    bool mMcpServer = false;
+
     // -bind <address>: where the controller listens. Empty = 127.0.0.1. Anything
     // else opens it to the network; Lua, script writes and input stay refused.
     std::string mControllerBind;
