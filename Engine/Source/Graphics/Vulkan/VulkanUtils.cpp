@@ -2941,7 +2941,7 @@ void DestroyTextResourceVertexBuffer(Text* text)
     }
 }
 
-void BindGeometryDescriptorSet(Text* text)
+void BindGeometryDescriptorSet(Text* text, glm::vec2 offset, const glm::vec4* colorOverride)
 {
     VkCommandBuffer cb = GetCommandBuffer();
     TextResource* resource = text->GetResource();
@@ -2952,9 +2952,9 @@ void BindGeometryDescriptorSet(Text* text)
 
     TextUniformData ubo = {};
     ubo.mTransform = glm::mat4(text->GetTransform());
-    ubo.mColor = text->GetColor();
-    ubo.mX = text->GetRect().mX + justifiedOffset.x;
-    ubo.mY = text->GetRect().mY + justifiedOffset.y;
+    ubo.mColor = colorOverride != nullptr ? *colorOverride : text->GetColor();
+    ubo.mX = text->GetRect().mX + justifiedOffset.x + offset.x;
+    ubo.mY = text->GetRect().mY + justifiedOffset.y + offset.y;
     ubo.mCutoff = text->GetCutoff();
     ubo.mOutlineSize = text->GetOutlineSize();
     ubo.mScale = text->GetScaledTextSize() / fontSize;
@@ -3020,6 +3020,24 @@ void DrawTextWidget(Text* text)
         vkCmdBindVertexBuffers(cb, 0, 1, &vertexBuffer, &offset);
 
         GetVulkanContext()->CommitPipeline();
+
+        // The atlas is plain coverage, not a distance field, so the outline is the
+        // same glyphs drawn in a ring behind the text.
+        if (text->GetOutlineSize() > 0.0f)
+        {
+            const float textSize = glm::max(text->GetTextSize(), 0.001f);
+            const float radius = text->GetOutlineSize() * text->GetScaledTextSize() / textSize;
+            glm::vec4 outlineColor = text->GetOutlineColor();
+            outlineColor.a *= text->GetColor().a;
+
+            constexpr int32_t kRingSteps = 12;
+            for (int32_t i = 0; i < kRingSteps; ++i)
+            {
+                const float angle = (float(i) / float(kRingSteps)) * 6.2831853f;
+                BindGeometryDescriptorSet(text, glm::vec2(cosf(angle), sinf(angle)) * radius, &outlineColor);
+                vkCmdDraw(cb, 6 * text->GetNumVisibleCharacters(), 1, 0, 0);
+            }
+        }
 
         BindGeometryDescriptorSet(text);
 

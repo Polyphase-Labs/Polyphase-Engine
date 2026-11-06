@@ -77,6 +77,16 @@ int Text_Lua::GetScaledTextSize(lua_State* L)
     return 1;
 }
 
+int Text_Lua::SetOutlineSize(lua_State* L)
+{
+    Text* text = CHECK_TEXT(L, 1);
+    float value = CHECK_NUMBER(L, 2);
+
+    text->SetOutlineSize(value);
+
+    return 0;
+}
+
 int Text_Lua::GetOutlineSize(lua_State* L)
 {
     Text* text = CHECK_TEXT(L, 1);
@@ -250,6 +260,8 @@ void Text_Lua::Bind()
     REGISTER_TABLE_FUNC(L, mtIndex, GetTextSize);
 
     REGISTER_TABLE_FUNC(L, mtIndex, GetScaledTextSize);
+
+    REGISTER_TABLE_FUNC(L, mtIndex, SetOutlineSize);
 
     REGISTER_TABLE_FUNC(L, mtIndex, GetOutlineSize);
 

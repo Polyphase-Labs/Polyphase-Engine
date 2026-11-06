@@ -338,6 +338,8 @@ void Text::GatherTextProperties(std::vector<Property>& outProps)
     outProps.push_back(Property(DatumType::Bool, "Word Wrap", this, &mWordWrap, 1, Text::HandlePropChange));
     outProps.push_back(Property(DatumType::Byte, "Hori Justification", this, &mHoriJust, 1, Text::HandlePropChange, NULL_DATUM, int32_t(Justification::Count), sHoriJustStrings));
     outProps.push_back(Property(DatumType::Byte, "Vert Justification", this, &mVertJust, 1, Text::HandlePropChange, NULL_DATUM, int32_t(Justification::Count), sVertJustStrings));
+    outProps.push_back(Property(DatumType::Float, "Outline Size", this, &mOutlineSize, 1, Text::HandlePropChange));
+    outProps.push_back(Property(DatumType::Color, "Outline Color", this, &mOutlineColor, 1, Text::HandlePropChange));
 }
 
 DrawData Text::GetDrawData()
@@ -393,7 +395,7 @@ void Text::MarkDirty()
 
 void Text::SetOutlineColor(glm::vec4 color)
 {
-    if (mColor != color)
+    if (mOutlineColor != color)
     {
         mOutlineColor = color;
         MarkDirty();
@@ -422,6 +424,15 @@ float Text::GetTextSize() const
 float Text::GetScaledTextSize() const
 {
     return mTextSize * glm::min(mAbsoluteScale.x, mAbsoluteScale.y);
+}
+
+void Text::SetOutlineSize(float size)
+{
+    if (mOutlineSize != size)
+    {
+        mOutlineSize = size;
+        MarkDirty();
+    }
 }
 
 float Text::GetOutlineSize() const

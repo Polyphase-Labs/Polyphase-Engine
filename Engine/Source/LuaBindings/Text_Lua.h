@@ -22,6 +22,7 @@ struct Text_Lua
     static int SetTextSize(lua_State* L);
     static int GetTextSize(lua_State* L);
     static int GetScaledTextSize(lua_State* L);
+    static int SetOutlineSize(lua_State* L);
     static int GetOutlineSize(lua_State* L);
     static int GetSoftness(lua_State* L);
     static int GetCutoff(lua_State* L);

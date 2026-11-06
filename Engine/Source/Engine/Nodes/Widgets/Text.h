@@ -59,6 +59,7 @@ public:
     float GetTextSize() const;
     float GetScaledTextSize() const;
 
+    void SetOutlineSize(float size);
     float GetOutlineSize() const;
     float GetSoftness() const;
     float GetCutoff() const;

@@ -197,7 +197,7 @@ void CreateTextResource(Text* text);
 void DestroyTextResource(Text* text);
 void CreateTextResourceVertexBuffer(Text* text);
 void DestroyTextResourceVertexBuffer(Text* text);
-void BindGeometryDescriptorSet(Text* text);
+void BindGeometryDescriptorSet(Text* text, glm::vec2 offset = glm::vec2(0.0f), const glm::vec4* colorOverride = nullptr);
 void UpdateTextResourceVertexData(Text* text);
 void DrawTextWidget(Text* text);
 
