@@ -188,6 +188,59 @@ struct MaterialImportContext
     bool            mShareAssets = false;
 };
 
+// glTF's baseColorFactor, as MaterialLite wants it. glTF stores it linear; a project in the
+// default gamma pipeline shades in display space, so the colour converts unless the project
+// is linear. Other formats keep the material default: they have no equivalent key that means
+// the same thing, and a textured FBX's diffuse is usually a leftover grey.
+static bool GetGltfBaseColor(const aiMaterial* material, glm::vec4& outColor)
+{
+    aiString alphaMode;
+    aiColor4D factor;
+    if (material->Get(AI_MATKEY_GLTF_ALPHAMODE, alphaMode) != aiReturn_SUCCESS ||
+        material->Get(AI_MATKEY_GLTF_PBRMETALLICROUGHNESS_BASE_COLOR_FACTOR, factor) != aiReturn_SUCCESS)
+    {
+        return false;
+    }
+
+    outColor = glm::vec4(factor.r, factor.g, factor.b, factor.a);
+    if (!GetEngineConfig()->mLinearColorSpace)
+    {
+        for (int32_t c = 0; c < 3; ++c)
+        {
+            const float v = glm::clamp(outColor[c], 0.0f, 1.0f);
+            outColor[c] = (v <= 0.0031308f) ? 12.92f * v : 1.055f * powf(v, 1.0f / 2.4f) - 0.055f;
+        }
+    }
+    return true;
+}
+
+// The asset name of an embedded texture in share mode. Every source file numbers its embedded
+// images from zero, so the number can't be the identity: the bytes are. Two files embedding the
+// same image still share one asset, and two different images never meet.
+static std::string SharedEmbeddedTextureName(const aiScene* scene, const std::string& texturePath)
+{
+    const int32_t index = std::atoi(texturePath.c_str() + 1);
+    if (index < 0 || uint32_t(index) >= scene->mNumTextures)
+    {
+        return "Texture" + texturePath.substr(1);
+    }
+
+    const aiTexture* texture = scene->mTextures[index];
+    const size_t size = texture->mHeight == 0 ? size_t(texture->mWidth)
+                                              : size_t(texture->mWidth) * texture->mHeight * sizeof(aiTexel);
+    const uint8_t* bytes = reinterpret_cast<const uint8_t*>(texture->pcData);
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < size; ++i)
+    {
+        hash = (hash ^ bytes[i]) * 16777619u;
+    }
+
+    char suffix[16];
+    snprintf(suffix, sizeof(suffix), "_%08x", hash);
+    std::string base = texture->mFilename.length > 0 ? EditorGetAssetNameFromPath(texture->mFilename.C_Str()) : std::string("Texture");
+    return base + suffix;
+}
+
 // Resolve a single aiTextureType_DIFFUSE slot reference (embedded "*N" or external
 // path) to a registered Texture asset. Caches via textureMap so repeated GLB slots
 // share assets. Returns nullptr when import disabled or the lookup fails.
@@ -211,7 +264,8 @@ static Texture* ImportOrFetchMaterialTexture(
     std::string assetName;
     if (texturePath.size() > 1 && texturePath[0] == '*')
     {
-        assetName = "Texture" + texturePath.substr(1);
+        assetName = ctx.mShareAssets ? SharedEmbeddedTextureName(scene, texturePath)
+                                     : "Texture" + texturePath.substr(1);
     }
     else
     {
@@ -293,7 +347,9 @@ static Texture* ImportOrFetchMaterialTexture(
 
     if (textureToAssign == nullptr && !resolvedTexturePath.empty())
     {
-        Asset* importedAsset = ActionManager::Get()->ImportAsset(resolvedTexturePath);
+        // Straight to the final name. Every file's first embedded image extracts to the same
+        // temp name, and importing under that name replaced the previous file's texture.
+        Asset* importedAsset = ActionManager::Get()->ImportAsset(resolvedTexturePath, assetName);
         OCT_ASSERT(importedAsset == nullptr || importedAsset->GetType() == Texture::GetStaticType());
 
         if (importedAsset == nullptr || importedAsset->GetType() == Texture::GetStaticType())
@@ -303,7 +359,6 @@ static Texture* ImportOrFetchMaterialTexture(
 
         if (importedAsset != nullptr)
         {
-            AssetManager::Get()->RenameAsset(importedAsset, assetName);
             AssetManager::Get()->SaveAsset(assetName);
         }
     }
@@ -319,6 +374,32 @@ static Texture* ImportOrFetchMaterialTexture(
     }
 
     return textureToAssign;
+}
+
+// Share mode reuses a material by name, which is only right when it looks the same. Two
+// files can use one name for different things, and the second must not take the first's look.
+static bool SharedMaterialMatches(const aiScene* scene, const aiMaterial* source, MaterialLite* existing, const MaterialImportContext& ctx)
+{
+    aiString path;
+    if (aiMaterial* m = const_cast<aiMaterial*>(source);
+        m->GetTexture(aiTextureType::aiTextureType_DIFFUSE, 0, &path) == aiReturn_SUCCESS &&
+        path.length > 1 && path.data[0] == '*')
+    {
+        const std::string wanted = std::string("T_") + ctx.mUserPrefix + SharedEmbeddedTextureName(scene, path.C_Str());
+        Texture* texture = existing->GetTexture(0);
+        if (texture == nullptr || texture->GetName() != wanted)
+        {
+            return false;
+        }
+    }
+
+    glm::vec4 color;
+    if (GetGltfBaseColor(source, color) &&
+        glm::length(color - existing->GetColor()) > 0.01f)
+    {
+        return false;
+    }
+    return true;
 }
 
 // Walks scene->mMaterials and emits one MaterialLite asset per "needed" aiMaterial,
@@ -383,6 +464,15 @@ static std::vector<MaterialLite*> ImportSceneMaterials(
             if (ctx.mIsReimport || ctx.mShareAssets)
             {
                 AssetStub* existingStub = AssetManager::Get()->GetAssetStub(materialName);
+                if (ctx.mShareAssets && existingStub && existingStub->mType == MaterialLite::GetStaticType())
+                {
+                    if (!existingStub->mAsset) AssetManager::Get()->LoadAsset(*existingStub);
+                    if (!SharedMaterialMatches(scene, aMaterial, static_cast<MaterialLite*>(existingStub->mAsset), ctx))
+                    {
+                        materialName = std::string("M_") + ctx.mAssetNameStem + std::string("_") + materialName.substr(2);
+                        existingStub = AssetManager::Get()->GetAssetStub(materialName);
+                    }
+                }
                 if (existingStub && existingStub->mType == MaterialLite::GetStaticType())
                 {
                     materialStub = existingStub;
@@ -426,6 +516,13 @@ static std::vector<MaterialLite*> ImportSceneMaterials(
             if (aMaterial->Get(AI_MATKEY_TWOSIDED, twoSided) == aiReturn_SUCCESS && twoSided != 0)
             {
                 newMaterial->SetCullMode(CullMode::None);
+            }
+
+            glm::vec4 baseColor;
+            if (GetGltfBaseColor(aMaterial, baseColor))
+            {
+                newMaterial->SetColor(baseColor);
+                newMaterial->SetOpacity(baseColor.a);
             }
         }
 
