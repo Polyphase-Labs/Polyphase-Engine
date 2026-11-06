@@ -46,6 +46,10 @@ public:
 
     void SetTexture(Texture* texture);
 
+    // Sets the size the atlas bakes at and rebakes it. The editor only: the source
+    // font isn't kept at runtime.
+    void SetSize(int32_t size);
+
     void RebuildFont();
 
     static bool HandlePropChange(Datum* datum, uint32_t index, const void* newValue);

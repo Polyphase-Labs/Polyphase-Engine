@@ -9,6 +9,7 @@
 
 #if EDITOR
 #include <stb_truetype.h>
+#include <stb_image.h>
 #include <stb_image_write.h>
 #include <IrrXML/irrXML.h>
 #include "EditorState.h"
@@ -246,6 +247,77 @@ void Font::Destroy()
     Asset::Destroy();
 }
 
+#if EDITOR
+// WOFF 1.0 is an sfnt with each table zlib-compressed behind its own directory, so it
+// unpacks back to the .ttf or .otf it was made from. Returns false if it isn't valid.
+static bool DecodeWoff(const uint8_t* data, uint32_t size, std::vector<uint8_t>& outSfnt)
+{
+    auto read32 = [data](uint32_t at) { return (uint32_t(data[at]) << 24) | (uint32_t(data[at + 1]) << 16) | (uint32_t(data[at + 2]) << 8) | uint32_t(data[at + 3]); };
+    auto read16 = [data](uint32_t at) { return uint16_t((data[at] << 8) | data[at + 1]); };
+    auto write32 = [&outSfnt](uint32_t at, uint32_t v) { for (int32_t i = 0; i < 4; ++i) outSfnt[at + i] = uint8_t(v >> (24 - i * 8)); };
+    auto write16 = [&outSfnt](uint32_t at, uint32_t v) { outSfnt[at] = uint8_t(v >> 8); outSfnt[at + 1] = uint8_t(v); };
+
+    constexpr uint32_t kHeaderSize = 44;
+    constexpr uint32_t kEntrySize = 20;
+    if (size < kHeaderSize || memcmp(data, "wOFF", 4) != 0)
+    {
+        return false;
+    }
+
+    const uint32_t numTables = read16(12);
+    if (numTables == 0 || kHeaderSize + uint64_t(numTables) * kEntrySize > size)
+    {
+        return false;
+    }
+
+    uint32_t searchRange = 1;
+    uint32_t entrySelector = 0;
+    while (searchRange * 2 <= numTables)
+    {
+        searchRange *= 2;
+        ++entrySelector;
+    }
+
+    outSfnt.assign(12 + numTables * 16, 0);
+    write32(0, read32(4));
+    write16(4, numTables);
+    write16(6, searchRange * 16);
+    write16(8, entrySelector);
+    write16(10, numTables * 16 - searchRange * 16);
+
+    for (uint32_t i = 0; i < numTables; ++i)
+    {
+        const uint32_t entry = kHeaderSize + i * kEntrySize;
+        const uint32_t offset = read32(entry + 4);
+        const uint32_t compLength = read32(entry + 8);
+        const uint32_t origLength = read32(entry + 12);
+        if (uint64_t(offset) + compLength > size || compLength > origLength)
+        {
+            return false;
+        }
+
+        const uint32_t outOffset = uint32_t(outSfnt.size());
+        const uint32_t record = 12 + i * 16;
+        memcpy(outSfnt.data() + record, data + entry, 4);
+        write32(record + 4, read32(entry + 16));
+        write32(record + 8, outOffset);
+        write32(record + 12, origLength);
+
+        outSfnt.resize(outOffset + ((origLength + 3) & ~3u), 0);
+        char* table = reinterpret_cast<char*>(outSfnt.data() + outOffset);
+        if (compLength == origLength)
+        {
+            memcpy(table, data + offset, origLength);
+        }
+        else if (stbi_zlib_decode_buffer(table, int(origLength), reinterpret_cast<const char*>(data + offset), int(compLength)) != int(origLength))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+#endif
+
 bool Font::Import(const std::string& path, ImportOptions* options)
 {
     bool success = Asset::Import(path, options);
@@ -260,10 +332,36 @@ bool Font::Import(const std::string& path, ImportOptions* options)
 
     if (ttf)
     {
-        // Reset the ttf data.
+        // Reset the ttf data. stb_truetype reads TrueType and CFF outlines, so .otf
+        // takes the same path once a .woff is unpacked to its sfnt.
         mTtf = true;
         mTtfData.Reset();
         mTtfData.ReadFile(path.c_str(), false);
+
+        const uint8_t* fontBytes = reinterpret_cast<const uint8_t*>(mTtfData.GetData());
+        if (mTtfData.GetSize() >= 4 && memcmp(fontBytes, "wOFF", 4) == 0)
+        {
+            std::vector<uint8_t> sfnt;
+            if (!DecodeWoff(fontBytes, mTtfData.GetSize(), sfnt))
+            {
+                LogError("Failed to unpack WOFF font: %s", path.c_str());
+                mTtfData.Reset();
+                return false;
+            }
+            mTtfData.Reset();
+            mTtfData.Resize(uint32_t(sfnt.size()));
+            memcpy(mTtfData.GetData(), sfnt.data(), sfnt.size());
+        }
+
+        stbtt_fontinfo fontInfo;
+        if (mTtfData.GetSize() == 0 ||
+            stbtt_InitFont(&fontInfo, (const uint8_t*)mTtfData.GetData(), 0) == 0)
+        {
+            LogError("Not a font this engine can read: %s", path.c_str());
+            mTtfData.Reset();
+            return false;
+        }
+
         RebuildFont();
     }
     else
@@ -309,6 +407,14 @@ const char* Font::GetTypeName()
 const char* Font::GetTypeImportExt()
 {
     return ".ttf";
+}
+
+void Font::SetSize(int32_t size)
+{
+#if EDITOR
+    mSize = size;
+    RebuildFont();
+#endif
 }
 
 int32_t Font::GetSize() const

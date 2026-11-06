@@ -7874,7 +7874,7 @@ Asset* ActionManager::ImportAsset(const std::string& path, const std::string& ov
     {
         importTypes.push_back(SoundWave::GetStaticType());
     }
-    else if (extension == ".ttf" || extension == ".xml")
+    else if (extension == ".ttf" || extension == ".otf" || extension == ".woff" || extension == ".xml")
     {
         importTypes.push_back(Font::GetStaticType());
     }
@@ -10753,7 +10753,7 @@ void ActionManager::BeginReimportAssetWithNewFile(AssetStub* stub)
     }
     else if (expected == Font::GetStaticType())
     {
-        extensionOk = (extension == ".ttf" || extension == ".xml");
+        extensionOk = (extension == ".ttf" || extension == ".otf" || extension == ".woff" || extension == ".xml");
     }
     else
     {
