@@ -70,8 +70,8 @@ Singleton: `NetworkModule::Get()`. Registered as root module in `PreferencesMana
 ### Scene
 | Method | Path | Action |
 |--------|------|--------|
-| GET | `/api/scene` | Scene name + play/paused state |
-| POST | `/api/scene/new` | Create new scene asset (`{name, type:"3D"\|"2D", createCamera, open}`); built-in 2D/3D only |
+| GET | `/api/scene` | `scene`, `editScene`, play/paused state. During play `scene` is what's running, so it follows an in-game `LoadScene`; `editScene` is the open tab, empty during play |
+| POST | `/api/scene/new` | Create new scene asset (`{name, type:"3D"\|"2D", createCamera, directory, open}`); built-in 2D/3D only. `directory` is an asset folder, default the current one |
 | POST | `/api/scene/open` | Open scene by name |
 | POST | `/api/scene/save` | Save current scene |
 | GET | `/api/scene/hierarchy` | Recursive node tree JSON |
@@ -113,7 +113,16 @@ Singleton: `NetworkModule::Get()`. Registered as root module in `PreferencesMana
 | POST | `/api/assets` | Create+register a new asset (`{type, name, directory}`) |
 | POST | `/api/assets/<name>/save` | Persist a dirty asset to disk |
 | POST | `/api/assets/<name>/delete` | Purge an asset |
-| POST | `/api/assets/import` | Import asset from disk path |
+| POST | `/api/assets/import` | Import asset from disk path. See Importing below |
+
+### Importing
+`POST /api/assets/import` takes `path` and optionally `directory`.
+
+- Models as scenes: `scene: true`, `sceneName`, `importMeshes`, `importMaterials`, `importTextures`, `importLights`, `importCameras`, `enableCollision`, `applyGltfExtras`, `shareAssets`, `sharedFolder`. glTF `baseColorFactor` and alpha become the material's Color and Opacity, converted to display space unless the project is linear. `sharedFolder` is one folder name. In share mode an embedded texture is named from a hash of its bytes, so files embedding the same image share it and different images never meet; a material of the same name is reused only if it looks the same, and otherwise lands as `M_<scene>_<name>`.
+- Dialogs: an import never waits on one. `nonPowerOfTwo` is `resize` (default) or `pad`, `sampleRate` is `resample` (default) or `keep`. The result lists changes in `fixups`, and answers with an error and `pendingDialogs` if a row is still waiting.
+- Fonts: `.ttf`, `.otf` (TrueType or CFF outlines) and `.woff` import directly; a `.woff` unpacks to its sfnt in `Font::Import`. `.woff2` is refused with the conversion command, as the engine has no brotli. `fontSize` sets the atlas size, up to 96. Text larger than the atlas blurs. Set the font with the node property `Font`.
+
+The open scene stays open across a scene import.
 
 ### Game Development (ControllerServerGameRoutes.inl)
 | Method | Path | Action |
@@ -124,6 +133,9 @@ Singleton: `NetworkModule::Get()`. Registered as root module in `PreferencesMana
 | POST | `/api/nodes/<name>/duplicate` | Copy a node |
 | POST | `/api/nodes/<name>/properties/resize`, `/api/assets/<name>/properties/resize` | Resize an array property |
 | POST | `/api/assets/directories` | Create asset folders. `directory: ""` on `POST /api/assets` and `/api/assets/import` means the asset root |
+| POST | `/api/directories/delete` | `{path, recursive}`. A folder holding assets needs `recursive: true`. Tabs on its scenes close; the scene you're on refuses, and so does the project root |
+| POST | `/api/assets/<name>/move` | `{directory, name}`, either or both |
+| POST | `/api/assets/<name>/copy` | `{name, directory}`: a save-as, with its own uuid |
 | GET, POST | `/api/scripts`, `/api/scripts/read`, `/api/scripts/write`, `/api/scripts/reload` | Lua under `Scripts/`. Write refuses code that doesn't compile unless `force` is set |
 | POST | `/api/lua/eval` | `{code}` in the live Lua state; returns the results as strings |
 | POST | `/api/input`, `/api/input/release` | `{events:[...]}`: key, mouseButton, mouseMove, mouseDelta, mouseExclusive, scroll, gamepadAxis, gamepadButton |

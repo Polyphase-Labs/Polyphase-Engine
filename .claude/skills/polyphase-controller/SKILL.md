@@ -226,8 +226,51 @@ curl -X POST http://localhost:7890/api/assets/import \
      -H "Content-Type: application/json" \
      -d '{"path":"C:/Models/cube.fbx"}'
 ```
-Returns `{"success": true, "name": "<imported asset name>", "type": "<asset type>"}`.
+Returns `{"success": true, "name": "<imported asset name>", "type": "<asset type>", "fixups": [...], "pendingDialogs": 0}`.
 The path is an absolute disk path; the importer infers the asset type from the file.
+`directory` picks the asset folder (`""` is the asset root).
+
+An import never stops on an editor dialog. `nonPowerOfTwo` is `resize` (default) or `pad`,
+`sampleRate` is `resample` (default) or `keep`, and `fixups` lists what changed. A row still
+waiting comes back as an error with `pendingDialogs`.
+
+A model imports as a scene with `"scene": true`, plus `sceneName`, `enableCollision` and
+`shareAssets` with `sharedFolder` (one folder name) to reuse materials and textures across
+models. glTF base colours and alpha arrive on the material. In share mode a texture is shared
+only with the same image, and a material of the same name only if it looks the same; a
+different one lands as `M_<scene>_<name>`. The open scene stays open.
+
+### Bring in a font
+`.ttf`, `.otf` and `.woff` import directly. `.woff2` needs converting first:
+
+```bash
+python -m fontTools.ttLib.woff2 decompress MyFont.woff2     # writes MyFont.ttf; needs fonttools and brotli
+```
+
+```bash
+# One atlas per font, up to 96 px. Text drawn larger than the atlas blurs.
+curl -X POST http://localhost:7890/api/assets/import -H "Content-Type: application/json" \
+     -d '{"path":"C:/Fonts/MyFont.woff","directory":"Fonts","fontSize":96}'
+# Name it, then use it.
+curl -X POST http://localhost:7890/api/assets/MyFont/move -H "Content-Type: application/json" -d '{"name":"F_MyFont"}'
+curl -X PUT  http://localhost:7890/api/nodes/Title/properties -H "Content-Type: application/json" \
+     -d '{"name":"Font","value":"F_MyFont"}'
+# A stroke: pixels at the widget's own scale, then its colour.
+curl -X PUT  http://localhost:7890/api/nodes/Title/properties -H "Content-Type: application/json" -d '{"name":"Outline Size","value":3}'
+curl -X PUT  http://localhost:7890/api/nodes/Title/properties -H "Content-Type: application/json" -d '{"name":"Outline Color","value":[0.35,0.16,0,1]}'
+```
+The font's bytes end up inside the game, so its licence has to allow that.
+There's no synthetic bold or italic: import the face you want, one asset per weight and style.
+Outlines draw on the Vulkan renderer only.
+
+### Move, copy and delete
+```bash
+curl -X POST http://localhost:7890/api/assets/SC_Level/move -H "Content-Type: application/json" -d '{"directory":"Scenes"}'
+curl -X POST http://localhost:7890/api/assets/SC_Level/copy -H "Content-Type: application/json" -d '{"name":"SC_Level2","directory":"Scenes"}'
+curl -X POST http://localhost:7890/api/directories/delete  -H "Content-Type: application/json" -d '{"path":"Old","recursive":true}'
+```
+`/api/scene/new` takes `directory` too. A folder with assets in it needs `recursive`. Tabs on
+its scenes close, but it refuses while you're on one of them.
 
 ### Assign a static mesh / material override to a node
 "Static Mesh" and "Material Override" are just `Asset` properties — once you know the
@@ -446,8 +489,8 @@ All endpoints return HTTP 200 on success with JSON; errors are HTTP 200 with `{"
 ### Scene
 | Method | Path | Body | Returns on success |
 |---|---|---|---|
-| GET | `/api/scene` | — | `{scene, playing, paused}` |
-| POST | `/api/scene/new` | `{name, type:"3D"\|"2D", createCamera, open}` | `{success, scene}` |
+| GET | `/api/scene` | — | `{scene, editScene, playing, paused}`. During play `scene` is what's running, after any in-game `LoadScene` |
+| POST | `/api/scene/new` | `{name, type:"3D"\|"2D", createCamera, directory, open}` | `{success, scene}` |
 | POST | `/api/scene/open` | `{name}` | `{success, scene}` |
 | POST | `/api/scene/save` | — | `{success}` |
 | GET | `/api/scene/hierarchy` | — | recursive tree |
@@ -484,7 +527,11 @@ endpoints are 3D-only; calling them on a 2D widget or pure `Node` returns an err
 | POST | `/api/play/stop` | — | `{success, playing}` |
 | POST | `/api/play/pause` | — | `{success, paused}` |
 | POST | `/api/play/resume` | — | `{success, paused}` |
-| POST | `/api/assets/import` | `{path}` | `{success, name, type}` |
+| POST | `/api/assets/import` | `{path, directory, scene, sceneName, shareAssets, sharedFolder, enableCollision, nonPowerOfTwo, sampleRate, fontSize}` | `{success, name, type, fixups, pendingDialogs}` |
+| POST | `/api/assets/<name>/move` | `{directory, name}` | `{success, name, path}` |
+| POST | `/api/assets/<name>/copy` | `{name, directory}` | `{success, name, path}` |
+| POST | `/api/assets/directories` | `{path}` | `{success, path}` |
+| POST | `/api/directories/delete` | `{path, recursive}` | `{success, deletedAssets}` |
 
 ### Diagnostics
 | Method | Path | Query | Returns on success |
@@ -546,9 +593,12 @@ The class name is case-sensitive and must match a `DEFINE_NODE(...)` registratio
 
 - `PUT .../properties` only edits index 0 of an array property. Multi-index array
   edits aren't yet exposed — for those, do it in-editor or via Lua.
-- `POST /api/nodes` ignores all body fields except `type` / `name` / `parent`. Initial
-  transform and property values require follow-up `PUT` calls.
-- `POST /api/scene/save` saves to the currently-open scene asset only — no save-as.
+- `POST /api/nodes` takes `type` or `scene`, `name`, `parent`, `position`, `rotation` and
+  `scale`. Other property values require follow-up `PUT` calls.
+- `POST /api/scene/save` saves to the currently-open scene asset only. For a save-as, copy
+  the asset with `POST /api/assets/<name>/copy`.
+- A node with children is forced to uniform scale, by design. Only a leaf scales per axis.
+  `InstancedMesh3D` instances scale per axis.
 - `POST /api/scene/new` only supports built-in `2D` and `3D` scene types. Plugin-registered
   scene types must be created through the editor's File → New Scene menu.
 - 2D widgets are not addressable by `transform`/`move`/`rotate`/`scale` (those endpoints
