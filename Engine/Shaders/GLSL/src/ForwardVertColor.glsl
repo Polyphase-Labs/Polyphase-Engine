@@ -41,9 +41,8 @@ void main()
 {
 #if INSTANCED_DRAW
     mat4 worldMatrix =  geometry.mWorldMatrix * instanceData[gl_InstanceIndex].mTransform;
-    // TODO: Branch on a uniform to determine if non-uniform scaling is supported.
-    //mat4 normalMatrix = instanceData[gl_InstanceIndex].mNormalMatrix;
-    mat4 normalMatrix = worldMatrix;
+    // Instances can scale per axis, which the world matrix alone would skew normals under.
+    mat4 normalMatrix = mat4(transpose(inverse(mat3(worldMatrix))));
     mat4 wvpMatrix =  global.mViewProj * worldMatrix;
 #else
     mat4 worldMatrix = geometry.mWorldMatrix;

@@ -344,12 +344,10 @@ glm::mat4 InstancedMesh3D::CalculateInstanceTransform(int32_t instanceIndex)
         const MeshInstanceData& instData = mInstanceData[instanceIndex];
 
         glm::quat rotQuat = glm::quat(instData.mRotation * DEGREES_TO_RADIANS);
-        float scaleX = instData.mScale.x;
-        glm::vec3 scale = glm::vec3(scaleX, scaleX, scaleX);
 
         transform = glm::translate(transform, instData.mPosition);
         transform *= glm::toMat4(rotQuat);
-        transform = glm::scale(transform, scale);
+        transform = glm::scale(transform, instData.mScale);
     }
 
     return transform;
@@ -393,7 +391,8 @@ btCompoundShape* InstancedMesh3D::GeneratePaintCollisionShape()
                 mInstanceData[i].mRotation,
                 mInstanceData[i].mScale);
 
-            float scale = staticMesh->GetBounds().mRadius * mInstanceData[i].mScale.x;
+            const glm::vec3& instScale = mInstanceData[i].mScale;
+            float scale = staticMesh->GetBounds().mRadius * glm::max(instScale.x, glm::max(instScale.y, instScale.z));
             glm::vec3 center = instTransform * glm::vec4(staticMesh->GetBounds().mCenter * scale, 1.0f);
             btSphereShape* sphereShape = new btSphereShape(scale);
             btTransform transform = MakeBulletTransform(center, {0.0f, 0.0f, 0.0f});
@@ -421,15 +420,17 @@ btCompoundShape* InstancedMesh3D::GenerateTriangleCollisionShape()
         {
             btTransform bTransform = CalculateInstanceBulletTransform(i);
 
-            // Instances can only have uniform scale for now (based on X component)
-            float scale = mInstanceData[i].mScale.x;
+            glm::vec3 scale = mInstanceData[i].mScale;
             // btScaledBvhTriangleMeshShape reciprocates each scale axis when
             // mapping query AABBs; a near-zero scale produces Inf/NaN and
             // crashes the BVH traversal inside processAllTriangles. Pad with
             // a small magnitude (sign-preserved).
             const float kScaleEps = 1e-4f;
-            if (fabsf(scale) < kScaleEps) scale = (scale < 0.0f) ? -kScaleEps : kScaleEps;
-            btVector3 btscale = btVector3(scale, scale, scale);
+            for (int32_t axis = 0; axis < 3; ++axis)
+            {
+                if (fabsf(scale[axis]) < kScaleEps) scale[axis] = (scale[axis] < 0.0f) ? -kScaleEps : kScaleEps;
+            }
+            btVector3 btscale = btVector3(scale.x, scale.y, scale.z);
 
             if (mUseTriangleCollision && staticMesh->GetTriangleCollisionShape())
             {

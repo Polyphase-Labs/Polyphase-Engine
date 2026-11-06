@@ -10,9 +10,9 @@ struct MeshInstanceData
 };
 
 // POLYPHASE_API: exported for native addons (e.g. the Houdini HDA addon bakes
-// instance point clouds into InstancedMesh3D nodes). Note that per-instance
-// scale is uniform — CalculateInstanceTransform uses MeshInstanceData::mScale.x
-// for all three axes.
+// instance point clouds into InstancedMesh3D nodes). Per-instance scale is
+// per-axis. The unrolled path used on console platforms has always applied all
+// three components, so an instance looks the same on every platform.
 class POLYPHASE_API InstancedMesh3D : public StaticMesh3D
 {
 public:
