@@ -46,10 +46,16 @@ void Poly::PreRender()
     UpdateGeometry();
 
     uint32_t frameIndex = Renderer::Get()->GetFrameIndex();
-    if (mUploadVertices[frameIndex])
+    // A secondary screen, the Game Preview among them, draws from its own buffer slots.
+    // Same rule as Text::UploadVertexData: fill them every pass, and leave the flag to screen 0.
+    bool secondaryScreen = (Renderer::Get()->GetScreenIndex() != 0);
+    if (mUploadVertices[frameIndex] || secondaryScreen)
     {
         GFX_UpdatePolyResourceVertexData(this);
-        mUploadVertices[frameIndex] = false;
+        if (!secondaryScreen)
+        {
+            mUploadVertices[frameIndex] = false;
+        }
     }
 }
 
