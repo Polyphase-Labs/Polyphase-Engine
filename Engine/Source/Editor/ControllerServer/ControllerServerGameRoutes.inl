@@ -1,0 +1,1110 @@
+// Included by ControllerServerRoutes.cpp: shares its static JSON and lookup helpers.
+//
+// Routes an agent needs to build and test a whole game: types, undo, batching,
+// prefabs, scripts, Lua, simulated input, frame stepping, selection, the editor
+// camera, projects and builds. See .llm/ControlServer.md.
+
+#include "AssetDir.h"
+#include "ScriptUtils.h"
+#include "Input/Input.h"
+#include "Input/InputMap.h"
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+Platform StringToPlatform(const char* str); // Engine.cpp
+
+extern "C"
+{
+#include "lua.h"
+#include "lauxlib.h"
+}
+
+// ---------------------------------------------------------------------------
+// Input and stepping that outlive one request. Applied every editor tick.
+// ---------------------------------------------------------------------------
+
+struct ControllerHeldInput
+{
+    int32_t mCode = 0;
+    int32_t mFramesLeft = -1;   // -1 = until released
+};
+
+struct ControllerGamepadAxis
+{
+    int32_t mGamepad = 0;
+    int32_t mAxis = 0;
+    float mValue = 0.0f;
+};
+
+struct ControllerGamepadButton
+{
+    int32_t mGamepad = 0;
+    int32_t mButton = 0;
+    int32_t mFramesLeft = -1;
+};
+
+static std::vector<ControllerHeldInput> sHeldKeys;
+static std::vector<ControllerHeldInput> sHeldMouseButtons;
+static std::vector<ControllerGamepadAxis> sGamepadAxes;
+static std::vector<ControllerGamepadButton> sGamepadButtons;
+static int32_t sPendingFrameSteps = 0;
+
+static bool sMouseExclusive = false;
+static int32_t sPendingMouseDeltaX = 0;
+static int32_t sPendingMouseDeltaY = 0;
+
+// Set as the engine's post-input callback, so presses land after INP_Update has
+// cleared the previous frame's "just pressed" list and before the game reads it,
+// and after the OS pump has added any real mouse movement.
+void ControllerInputTick()
+{
+    for (size_t i = 0; i < sHeldKeys.size();)
+    {
+        ControllerHeldInput& held = sHeldKeys[i];
+        if (held.mFramesLeft == 0)
+        {
+            INP_ClearKey(held.mCode);
+            sHeldKeys.erase(sHeldKeys.begin() + i);
+            continue;
+        }
+        if (!INP_IsKeyDown(held.mCode))
+        {
+            INP_SetKey(held.mCode);
+        }
+        if (held.mFramesLeft > 0)
+        {
+            --held.mFramesLeft;
+        }
+        ++i;
+    }
+
+    for (size_t i = 0; i < sHeldMouseButtons.size();)
+    {
+        ControllerHeldInput& held = sHeldMouseButtons[i];
+        if (held.mFramesLeft == 0)
+        {
+            INP_ClearMouseButton(held.mCode);
+            sHeldMouseButtons.erase(sHeldMouseButtons.begin() + i);
+            continue;
+        }
+        if (!INP_IsMouseButtonDown(held.mCode))
+        {
+            INP_SetMouseButton(held.mCode);
+        }
+        if (held.mFramesLeft > 0)
+        {
+            --held.mFramesLeft;
+        }
+        ++i;
+    }
+
+    InputState& input = GetEngineState()->mInput;
+    for (const ControllerGamepadAxis& axis : sGamepadAxes)
+    {
+        input.mGamepads[axis.mGamepad].mConnected = true;
+        input.mGamepads[axis.mGamepad].mAxes[axis.mAxis] = axis.mValue;
+    }
+    for (size_t i = 0; i < sGamepadButtons.size();)
+    {
+        ControllerGamepadButton& held = sGamepadButtons[i];
+        input.mGamepads[held.mGamepad].mConnected = true;
+        input.mGamepads[held.mGamepad].mButtons[held.mButton] = (held.mFramesLeft == 0) ? 0 : 1;
+        if (held.mFramesLeft == 0)
+        {
+            sGamepadButtons.erase(sGamepadButtons.begin() + i);
+            continue;
+        }
+        if (held.mFramesLeft > 0)
+        {
+            --held.mFramesLeft;
+        }
+        ++i;
+    }
+
+    if (sMouseExclusive)
+    {
+        input.mMouseDeltaX = sPendingMouseDeltaX;
+        input.mMouseDeltaY = sPendingMouseDeltaY;
+    }
+    else if (sPendingMouseDeltaX != 0 || sPendingMouseDeltaY != 0)
+    {
+        input.mMouseDeltaX += sPendingMouseDeltaX;
+        input.mMouseDeltaY += sPendingMouseDeltaY;
+    }
+    sPendingMouseDeltaX = 0;
+    sPendingMouseDeltaY = 0;
+}
+
+void ControllerGameTick()
+{
+    if (sPendingFrameSteps > 0)
+    {
+        FrameStep();
+        --sPendingFrameSteps;
+    }
+}
+
+static void ReleaseAllControllerInput()
+{
+    for (const ControllerHeldInput& held : sHeldKeys)
+    {
+        INP_ClearKey(held.mCode);
+    }
+    for (const ControllerHeldInput& held : sHeldMouseButtons)
+    {
+        INP_ClearMouseButton(held.mCode);
+    }
+    sHeldKeys.clear();
+    sHeldMouseButtons.clear();
+    InputState& input = GetEngineState()->mInput;
+    for (const ControllerGamepadAxis& axis : sGamepadAxes)
+    {
+        input.mGamepads[axis.mGamepad].mAxes[axis.mAxis] = 0.0f;
+    }
+    for (const ControllerGamepadButton& held : sGamepadButtons)
+    {
+        input.mGamepads[held.mGamepad].mButtons[held.mButton] = 0;
+    }
+    sGamepadAxes.clear();
+    sGamepadButtons.clear();
+    sMouseExclusive = false;
+    sPendingMouseDeltaX = 0;
+    sPendingMouseDeltaY = 0;
+}
+
+// GetKeyCodeName returns a dash for codes with no key.
+static bool IsNamedKey(const char* name)
+{
+    return name != nullptr && name[0] != '\0' && (unsigned char)name[0] < 0x80 && strcmp(name, "-") != 0;
+}
+
+// A key by its InputMap name ("W", "Space", "Left Shift"), case ignored, or a raw code.
+static int32_t ResolveKeyCode(const crow::json::rvalue& value)
+{
+    if (value.t() == crow::json::type::Number)
+    {
+        return static_cast<int32_t>(value.i());
+    }
+    std::string wanted = value.s();
+    std::transform(wanted.begin(), wanted.end(), wanted.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+    for (int32_t code = 0; code < INPUT_MAX_KEYS; ++code)
+    {
+        const char* name = InputMap::GetKeyCodeName(code);
+        if (!IsNamedKey(name))
+        {
+            continue;
+        }
+        std::string candidate = name;
+        std::transform(candidate.begin(), candidate.end(), candidate.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        if (candidate == wanted)
+        {
+            return code;
+        }
+    }
+    return -1;
+}
+
+static void HoldInput(std::vector<ControllerHeldInput>& list, int32_t code, int32_t frames)
+{
+    for (ControllerHeldInput& held : list)
+    {
+        if (held.mCode == code)
+        {
+            held.mFramesLeft = frames;
+            return;
+        }
+    }
+    list.push_back({ code, frames });
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+template <typename Fn>
+static crow::response RunOnMainThread(ControllerServer* server, Fn fn)
+{
+    RETURN_IF_SHUTTING_DOWN(server);
+    auto future = server->QueueCommand(std::move(fn));
+    return crow::response(200, "application/json", WaitForCommand(future));
+}
+
+static std::string SuccessJson()
+{
+    crow::json::wvalue j;
+    j["success"] = true;
+    return j.dump();
+}
+
+// Code execution and file writes stay off the network even under -bind.
+static bool IsLocalOnlyRouteAllowed()
+{
+    return ControllerServer::Get() != nullptr && ControllerServer::Get()->IsLoopbackOnly();
+}
+
+static const char* kLocalOnlyError = "This route only works when the server is bound to loopback";
+
+// A path under <project>/Scripts/, or empty when it would leave that folder.
+static std::string ResolveScriptPath(const std::string& relative)
+{
+    namespace fs = std::filesystem;
+    const fs::path root = fs::path(GetEngineState()->mProjectDirectory) / "Scripts";
+    const fs::path rel(relative);
+    if (relative.empty() || rel.is_absolute() || rel.has_root_name())
+    {
+        return "";
+    }
+    for (const fs::path& part : rel)
+    {
+        if (part == "..")
+        {
+            return "";
+        }
+    }
+    return (root / rel).generic_string();
+}
+
+// Lua's own message for a chunk that doesn't compile, or empty.
+static std::string LuaSyntaxError(const std::string& source, const std::string& chunkName)
+{
+    lua_State* L = GetLua();
+    if (L == nullptr)
+    {
+        return "";
+    }
+    std::string message;
+    if (luaL_loadbuffer(L, source.c_str(), source.size(), chunkName.c_str()) != LUA_OK)
+    {
+        const char* text = lua_tostring(L, -1);
+        message = text ? text : "Lua syntax error";
+    }
+    lua_pop(L, 1);
+    return message;
+}
+
+static Property* FindPropertyByName(std::vector<Property>& props, const std::string& name)
+{
+    for (Property& prop : props)
+    {
+        if (prop.mName == name)
+        {
+            return &prop;
+        }
+    }
+    return nullptr;
+}
+
+static std::string ResizeVectorProperty(std::vector<Property>& props, const std::string& body)
+{
+    auto parsed = crow::json::load(body);
+    if (!parsed || !parsed.has("name") || !parsed.has("count"))
+    {
+        return ErrorJson("Missing 'name' or 'count'").dump();
+    }
+    Property* prop = FindPropertyByName(props, parsed["name"].s());
+    if (prop == nullptr)
+    {
+        return ErrorJson("Property not found").dump();
+    }
+    if (!prop->IsVector())
+    {
+        return ErrorJson("Property is not an array").dump();
+    }
+    const int64_t count = parsed["count"].i();
+    if (count < prop->mMinCount || count > prop->mMaxCount)
+    {
+        return ErrorJson("Count must be between " + std::to_string(prop->mMinCount) + " and " + std::to_string(prop->mMaxCount)).dump();
+    }
+    prop->ResizeVector(static_cast<uint32_t>(count));
+    return SuccessJson();
+}
+
+// ---------------------------------------------------------------------------
+// Routes
+// ---------------------------------------------------------------------------
+
+static void RegisterGameRoutes(ControllerApp& app, ControllerServer* server)
+{
+    // --- Discovery ---------------------------------------------------------
+    CROW_ROUTE(app, "/api/types").methods("GET"_method)
+    ([server](const crow::request&)
+    {
+        return RunOnMainThread(server, []() -> std::string
+        {
+            crow::json::wvalue::list nodes;
+            for (Factory* factory : Node::GetFactoryList())
+            {
+                nodes.push_back(std::string(factory->GetClassName()));
+            }
+            crow::json::wvalue::list assets;
+            for (Factory* factory : Asset::GetFactoryList())
+            {
+                assets.push_back(std::string(factory->GetClassName()));
+            }
+            crow::json::wvalue j;
+            j["nodes"] = std::move(nodes);
+            j["assets"] = std::move(assets);
+            return j.dump();
+        });
+    });
+
+    CROW_ROUTE(app, "/api/input/keys").methods("GET"_method)
+    ([server](const crow::request&)
+    {
+        return RunOnMainThread(server, []() -> std::string
+        {
+            crow::json::wvalue::list keys;
+            for (int32_t code = 0; code < INPUT_MAX_KEYS; ++code)
+            {
+                const char* name = InputMap::GetKeyCodeName(code);
+                if (IsNamedKey(name))
+                {
+                    keys.push_back(std::string(name));
+                }
+            }
+            crow::json::wvalue j;
+            j["keys"] = std::move(keys);
+            return j.dump();
+        });
+    });
+
+    // --- Undo --------------------------------------------------------------
+    CROW_ROUTE(app, "/api/undo").methods("POST"_method)
+    ([server](const crow::request&)
+    {
+        return RunOnMainThread(server, []() -> std::string
+        {
+            ActionManager::Get()->Undo();
+            return SuccessJson();
+        });
+    });
+
+    CROW_ROUTE(app, "/api/redo").methods("POST"_method)
+    ([server](const crow::request&)
+    {
+        return RunOnMainThread(server, []() -> std::string
+        {
+            ActionManager::Get()->Redo();
+            return SuccessJson();
+        });
+    });
+
+    // --- Batch: many calls in one request, in order ------------------------
+    CROW_ROUTE(app, "/api/batch").methods("POST"_method)
+    ([&app, server](const crow::request& req)
+    {
+        RETURN_IF_SHUTTING_DOWN(server);
+        auto parsed = crow::json::load(req.body);
+        if (!parsed || !parsed.has("requests"))
+        {
+            return crow::response(200, "application/json", ErrorJson("Missing 'requests' array").dump());
+        }
+        const bool stopOnError = !parsed.has("stopOnError") || parsed["stopOnError"].b();
+
+        crow::json::wvalue::list results;
+        bool stopped = false;
+        for (const crow::json::rvalue& item : parsed["requests"])
+        {
+            std::string path = item["path"].s();
+            if (path.rfind("/api/batch", 0) == 0)
+            {
+                return crow::response(200, "application/json", ErrorJson("Batches can't nest").dump());
+            }
+
+            crow::request sub;
+            sub.method = ::method_from_string(std::string(item["method"].s()).c_str());
+            sub.raw_url = path;
+            sub.url = path.substr(0, path.find('?'));
+            sub.url_params = crow::query_string(path);
+            sub.body = item.has("body") ? crow::json::wvalue(item["body"]).dump() : "";
+
+            crow::response res;
+            app.handle_full(sub, res);
+
+            crow::json::wvalue result;
+            result["path"] = path;
+            result["status"] = res.code;
+            auto body = crow::json::load(res.body);
+            if (body)
+            {
+                result["body"] = crow::json::wvalue(body);
+            }
+            else
+            {
+                result["body"] = res.body;
+            }
+            results.push_back(std::move(result));
+
+            if (stopOnError && body && body.t() == crow::json::type::Object && body.has("error"))
+            {
+                stopped = true;
+                break;
+            }
+        }
+
+        crow::json::wvalue j;
+        j["stopped"] = stopped;
+        j["results"] = std::move(results);
+        return crow::response(200, "application/json", j.dump());
+    });
+
+    // --- Nodes -------------------------------------------------------------
+    CROW_ROUTE(app, "/api/nodes/<string>/duplicate").methods("POST"_method)
+    ([server](const crow::request& req, const std::string& name)
+    {
+        std::string nodeName = name;
+        std::string body = req.body;
+        return RunOnMainThread(server, [nodeName, body]() -> std::string
+        {
+            World* world = GetWorld(0);
+            Node* node = FindNodeByIdentifier(world, nodeName);
+            if (node == nullptr)
+            {
+                return ErrorJson("Node not found: " + nodeName).dump();
+            }
+            Node* parent = node->GetParent();
+            Node* copy = ActionManager::Get()->EXE_SpawnNode(node);
+            if (copy == nullptr)
+            {
+                return ErrorJson("Could not duplicate: " + nodeName).dump();
+            }
+            if (copy->GetParent() == nullptr && parent != nullptr)
+            {
+                ActionManager::Get()->EXE_AttachNode(copy, parent, -1, -1);
+            }
+            auto parsed = crow::json::load(body);
+            if (parsed && parsed.has("name"))
+            {
+                copy->SetName(parsed["name"].s());
+            }
+            return NodeToJson(copy).dump();
+        });
+    });
+
+    CROW_ROUTE(app, "/api/nodes/<string>/properties/resize").methods("POST"_method)
+    ([server](const crow::request& req, const std::string& name)
+    {
+        std::string nodeName = name;
+        std::string body = req.body;
+        return RunOnMainThread(server, [nodeName, body]() -> std::string
+        {
+            Node* node = FindNodeByIdentifier(GetWorld(0), nodeName);
+            if (node == nullptr)
+            {
+                return ErrorJson("Node not found: " + nodeName).dump();
+            }
+            std::vector<Property> props;
+            node->GatherProperties(props);
+            return ResizeVectorProperty(props, body);
+        });
+    });
+
+    CROW_ROUTE(app, "/api/assets/<string>/properties/resize").methods("POST"_method)
+    ([server](const crow::request& req, const std::string& name)
+    {
+        std::string assetName = name;
+        std::string body = req.body;
+        return RunOnMainThread(server, [assetName, body]() -> std::string
+        {
+            Asset* asset = LoadAsset(assetName);
+            if (asset == nullptr)
+            {
+                return ErrorJson("Asset not found: " + assetName).dump();
+            }
+            std::vector<Property> props;
+            asset->GatherProperties(props);
+            return ResizeVectorProperty(props, body);
+        });
+    });
+
+    // --- Asset folders -----------------------------------------------------
+    CROW_ROUTE(app, "/api/assets/directories").methods("POST"_method)
+    ([server](const crow::request& req)
+    {
+        std::string body = req.body;
+        return RunOnMainThread(server, [body]() -> std::string
+        {
+            auto parsed = crow::json::load(body);
+            if (!parsed || !parsed.has("path"))
+            {
+                return ErrorJson("Missing 'path'").dump();
+            }
+            AssetDir* dir = AssetManager::Get()->FindProjectDirectory();
+            if (dir == nullptr)
+            {
+                return ErrorJson("No project directory").dump();
+            }
+            std::stringstream parts{ std::string(parsed["path"].s()) };
+            std::string part;
+            while (std::getline(parts, part, '/'))
+            {
+                if (part.empty() || part == "." )
+                {
+                    continue;
+                }
+                if (part == "..")
+                {
+                    return ErrorJson("Path can't leave the project").dump();
+                }
+                dir = dir->CreateSubdirectory(part);
+                std::error_code error;
+                std::filesystem::create_directories(dir->mPath, error);
+                if (error)
+                {
+                    return ErrorJson("Could not create " + dir->mPath + ": " + error.message()).dump();
+                }
+            }
+            crow::json::wvalue j;
+            j["success"] = true;
+            j["path"] = dir->mPath;
+            return j.dump();
+        });
+    });
+
+    // --- Scripts -----------------------------------------------------------
+    CROW_ROUTE(app, "/api/scripts").methods("GET"_method)
+    ([server](const crow::request&)
+    {
+        return RunOnMainThread(server, []() -> std::string
+        {
+            namespace fs = std::filesystem;
+            const fs::path root = fs::path(GetEngineState()->mProjectDirectory) / "Scripts";
+            crow::json::wvalue::list files;
+            std::error_code error;
+            if (fs::exists(root, error))
+            {
+                for (const fs::directory_entry& entry : fs::recursive_directory_iterator(root, error))
+                {
+                    if (entry.is_regular_file() && entry.path().extension() == ".lua")
+                    {
+                        files.push_back(fs::relative(entry.path(), root).generic_string());
+                    }
+                }
+            }
+            crow::json::wvalue j;
+            j["scripts"] = std::move(files);
+            return j.dump();
+        });
+    });
+
+    CROW_ROUTE(app, "/api/scripts/read").methods("POST"_method)
+    ([server](const crow::request& req)
+    {
+        std::string body = req.body;
+        return RunOnMainThread(server, [body]() -> std::string
+        {
+            auto parsed = crow::json::load(body);
+            if (!parsed || !parsed.has("path"))
+            {
+                return ErrorJson("Missing 'path'").dump();
+            }
+            const std::string path = ResolveScriptPath(parsed["path"].s());
+            if (path.empty())
+            {
+                return ErrorJson("Path must stay inside Scripts/").dump();
+            }
+            std::ifstream file(path, std::ios::binary);
+            if (!file)
+            {
+                return ErrorJson("Script not found: " + path).dump();
+            }
+            std::stringstream content;
+            content << file.rdbuf();
+            crow::json::wvalue j;
+            j["content"] = content.str();
+            return j.dump();
+        });
+    });
+
+    // Refuses Lua that doesn't compile and leaves the file alone, unless force is set.
+    CROW_ROUTE(app, "/api/scripts/write").methods("POST"_method)
+    ([server](const crow::request& req)
+    {
+        std::string body = req.body;
+        return RunOnMainThread(server, [body]() -> std::string
+        {
+            if (!IsLocalOnlyRouteAllowed())
+            {
+                return ErrorJson(kLocalOnlyError).dump();
+            }
+            auto parsed = crow::json::load(body);
+            if (!parsed || !parsed.has("path") || !parsed.has("content"))
+            {
+                return ErrorJson("Missing 'path' or 'content'").dump();
+            }
+            const std::string relative = parsed["path"].s();
+            const std::string path = ResolveScriptPath(relative);
+            if (path.empty())
+            {
+                return ErrorJson("Path must stay inside Scripts/").dump();
+            }
+            const std::string content = parsed["content"].s();
+            const bool force = parsed.has("force") && parsed["force"].b();
+            const std::string syntax = LuaSyntaxError(content, "@" + relative);
+            if (!syntax.empty() && !force)
+            {
+                return ErrorJson(syntax).dump();
+            }
+            std::error_code error;
+            std::filesystem::create_directories(std::filesystem::path(path).parent_path(), error);
+            std::ofstream file(path, std::ios::binary | std::ios::trunc);
+            if (!file)
+            {
+                return ErrorJson("Could not write " + path).dump();
+            }
+            file << content;
+            file.close();
+            const bool reloaded = ScriptUtils::ReloadScriptFile(relative);
+            crow::json::wvalue j;
+            j["success"] = true;
+            j["reloaded"] = reloaded;
+            return j.dump();
+        });
+    });
+
+    CROW_ROUTE(app, "/api/scripts/reload").methods("POST"_method)
+    ([server](const crow::request& req)
+    {
+        std::string body = req.body;
+        return RunOnMainThread(server, [body]() -> std::string
+        {
+            auto parsed = crow::json::load(body);
+            if (parsed && parsed.has("path"))
+            {
+                crow::json::wvalue j;
+                j["success"] = ScriptUtils::ReloadScriptFile(parsed["path"].s());
+                return j.dump();
+            }
+            ScriptUtils::ReloadAllScriptFiles();
+            return SuccessJson();
+        });
+    });
+
+    // Runs in the live Lua state, so it can read the game while it plays.
+    CROW_ROUTE(app, "/api/lua/eval").methods("POST"_method)
+    ([server](const crow::request& req)
+    {
+        std::string body = req.body;
+        return RunOnMainThread(server, [body]() -> std::string
+        {
+            if (!IsLocalOnlyRouteAllowed())
+            {
+                return ErrorJson(kLocalOnlyError).dump();
+            }
+            auto parsed = crow::json::load(body);
+            if (!parsed || !parsed.has("code"))
+            {
+                return ErrorJson("Missing 'code'").dump();
+            }
+            lua_State* L = GetLua();
+            if (L == nullptr)
+            {
+                return ErrorJson("Lua is not running").dump();
+            }
+            const std::string code = parsed["code"].s();
+            const int top = lua_gettop(L);
+
+            // An expression first, so "return" isn't needed to see a value.
+            const std::string asExpression = "return " + code;
+            if (luaL_loadbuffer(L, asExpression.c_str(), asExpression.size(), "=eval") != LUA_OK)
+            {
+                lua_pop(L, 1);
+                if (luaL_loadbuffer(L, code.c_str(), code.size(), "=eval") != LUA_OK)
+                {
+                    const std::string message = lua_tostring(L, -1);
+                    lua_settop(L, top);
+                    return ErrorJson(message).dump();
+                }
+            }
+            if (lua_pcall(L, 0, LUA_MULTRET, 0) != LUA_OK)
+            {
+                const char* text = lua_tostring(L, -1);
+                const std::string message = text ? text : "Lua error";
+                lua_settop(L, top);
+                return ErrorJson(message).dump();
+            }
+            crow::json::wvalue::list results;
+            const int end = lua_gettop(L);
+            for (int i = top + 1; i <= end; ++i)
+            {
+                size_t length = 0;
+                const char* text = luaL_tolstring(L, i, &length);
+                results.push_back(std::string(text ? text : "", length));
+                lua_pop(L, 1);
+            }
+            lua_settop(L, top);
+            crow::json::wvalue j;
+            j["results"] = std::move(results);
+            return j.dump();
+        });
+    });
+
+    // --- Simulated input ---------------------------------------------------
+    // { "events": [ {"type":"key","key":"W","action":"down"}, ... ] }
+    //   key / mouseButton: action down, up, or tap (+ frames, default 2)
+    //   mouseMove: dx, dy (relative) or x, y (absolute)
+    //   mouseDelta: dx, dy for one frame, what mouse look reads
+    //   mouseExclusive: value true shuts out the real mouse until /api/input/release
+    //   scroll: delta
+    //   gamepadAxis: gamepad, axis, value    gamepadButton: gamepad, button, action, frames
+    CROW_ROUTE(app, "/api/input").methods("POST"_method)
+    ([server](const crow::request& req)
+    {
+        std::string body = req.body;
+        return RunOnMainThread(server, [body]() -> std::string
+        {
+            if (!IsLocalOnlyRouteAllowed())
+            {
+                return ErrorJson(kLocalOnlyError).dump();
+            }
+            auto parsed = crow::json::load(body);
+            if (!parsed || !parsed.has("events"))
+            {
+                return ErrorJson("Missing 'events'").dump();
+            }
+            for (const crow::json::rvalue& event : parsed["events"])
+            {
+                const std::string type = event["type"].s();
+                const std::string action = event.has("action") ? std::string(event["action"].s()) : "tap";
+                const int32_t frames = event.has("frames") ? static_cast<int32_t>(event["frames"].i()) : 2;
+                const int32_t heldFrames = (action == "down") ? -1 : (action == "up" ? 0 : frames);
+
+                if (type == "key")
+                {
+                    const int32_t code = ResolveKeyCode(event["key"]);
+                    if (code < 0)
+                    {
+                        return ErrorJson("Unknown key. GET /api/input/keys lists them").dump();
+                    }
+                    HoldInput(sHeldKeys, code, heldFrames);
+                }
+                else if (type == "mouseButton")
+                {
+                    HoldInput(sHeldMouseButtons, static_cast<int32_t>(event["button"].i()), heldFrames);
+                }
+                else if (type == "mouseMove")
+                {
+                    int32_t x = 0;
+                    int32_t y = 0;
+                    INP_GetMousePosition(x, y);
+                    if (event.has("x")) x = static_cast<int32_t>(event["x"].i());
+                    if (event.has("y")) y = static_cast<int32_t>(event["y"].i());
+                    if (event.has("dx")) x += static_cast<int32_t>(event["dx"].i());
+                    if (event.has("dy")) y += static_cast<int32_t>(event["dy"].i());
+                    INP_SetMousePosition(x, y);
+                }
+                else if (type == "mouseDelta")
+                {
+                    sPendingMouseDeltaX += static_cast<int32_t>(event["dx"].i());
+                    sPendingMouseDeltaY += static_cast<int32_t>(event["dy"].i());
+                }
+                else if (type == "mouseExclusive")
+                {
+                    sMouseExclusive = event["value"].b();
+                }
+                else if (type == "scroll")
+                {
+                    INP_SetScrollWheelDelta(static_cast<int32_t>(event["delta"].i()));
+                }
+                else if (type == "gamepadAxis" || type == "gamepadButton")
+                {
+                    const int32_t gamepad = event.has("gamepad") ? static_cast<int32_t>(event["gamepad"].i()) : 0;
+                    if (gamepad < 0 || gamepad >= INPUT_MAX_GAMEPADS)
+                    {
+                        return ErrorJson("Gamepad index out of range").dump();
+                    }
+                    if (type == "gamepadAxis")
+                    {
+                        const int32_t axis = static_cast<int32_t>(event["axis"].i());
+                        if (axis < 0 || axis >= GAMEPAD_AXIS_COUNT)
+                        {
+                            return ErrorJson("Axis out of range").dump();
+                        }
+                        const float value = static_cast<float>(event["value"].d());
+                        sGamepadAxes.erase(std::remove_if(sGamepadAxes.begin(), sGamepadAxes.end(),
+                            [&](const ControllerGamepadAxis& a) { return a.mGamepad == gamepad && a.mAxis == axis; }), sGamepadAxes.end());
+                        sGamepadAxes.push_back({ gamepad, axis, value });
+                    }
+                    else
+                    {
+                        const int32_t button = static_cast<int32_t>(event["button"].i());
+                        if (button < 0 || button >= GAMEPAD_BUTTON_COUNT)
+                        {
+                            return ErrorJson("Button out of range").dump();
+                        }
+                        sGamepadButtons.push_back({ gamepad, button, heldFrames });
+                    }
+                }
+                else
+                {
+                    return ErrorJson("Unknown event type: " + type).dump();
+                }
+            }
+            return SuccessJson();
+        });
+    });
+
+    CROW_ROUTE(app, "/api/input/release").methods("POST"_method)
+    ([server](const crow::request&)
+    {
+        return RunOnMainThread(server, []() -> std::string
+        {
+            ReleaseAllControllerInput();
+            return SuccessJson();
+        });
+    });
+
+    // --- Play control ------------------------------------------------------
+    CROW_ROUTE(app, "/api/play/state").methods("GET"_method)
+    ([server](const crow::request&)
+    {
+        return RunOnMainThread(server, []() -> std::string
+        {
+            EditorState* state = GetEditorState();
+            crow::json::wvalue j;
+            j["playing"] = state->mPlayInEditor;
+            j["paused"] = state->mPaused;
+            j["timeScale"] = GetTimeDilation();
+            j["time"] = GetAppClock()->GetTime();
+            return j.dump();
+        });
+    });
+
+    CROW_ROUTE(app, "/api/play/step").methods("POST"_method)
+    ([server](const crow::request& req)
+    {
+        std::string body = req.body;
+        return RunOnMainThread(server, [body]() -> std::string
+        {
+            auto parsed = crow::json::load(body);
+            const int32_t frames = (parsed && parsed.has("frames")) ? static_cast<int32_t>(parsed["frames"].i()) : 1;
+            sPendingFrameSteps += std::max(frames, 0);
+            return SuccessJson();
+        });
+    });
+
+    CROW_ROUTE(app, "/api/play/timescale").methods("PUT"_method)
+    ([server](const crow::request& req)
+    {
+        std::string body = req.body;
+        return RunOnMainThread(server, [body]() -> std::string
+        {
+            auto parsed = crow::json::load(body);
+            if (!parsed || !parsed.has("scale"))
+            {
+                return ErrorJson("Missing 'scale'").dump();
+            }
+            SetTimeDilation(static_cast<float>(parsed["scale"].d()));
+            return SuccessJson();
+        });
+    });
+
+    // --- Selection and the editor camera -----------------------------------
+    CROW_ROUTE(app, "/api/selection").methods("GET"_method)
+    ([server](const crow::request&)
+    {
+        return RunOnMainThread(server, []() -> std::string
+        {
+            crow::json::wvalue::list nodes;
+            for (Node* node : GetEditorState()->GetSelectedNodes())
+            {
+                nodes.push_back(NodeToJson(node));
+            }
+            crow::json::wvalue j;
+            j["nodes"] = std::move(nodes);
+            return j.dump();
+        });
+    });
+
+    CROW_ROUTE(app, "/api/selection").methods("PUT"_method)
+    ([server](const crow::request& req)
+    {
+        std::string body = req.body;
+        return RunOnMainThread(server, [body]() -> std::string
+        {
+            auto parsed = crow::json::load(body);
+            if (!parsed || !parsed.has("nodes"))
+            {
+                return ErrorJson("Missing 'nodes'").dump();
+            }
+            GetEditorState()->SetSelectedNode(nullptr);
+            for (const crow::json::rvalue& item : parsed["nodes"])
+            {
+                const std::string name = item.s();
+                Node* node = FindNodeByIdentifier(GetWorld(0), name);
+                if (node == nullptr)
+                {
+                    return ErrorJson("Node not found: " + name).dump();
+                }
+                GetEditorState()->AddSelectedNode(node, false);
+            }
+            return SuccessJson();
+        });
+    });
+
+    CROW_ROUTE(app, "/api/editor/camera").methods("GET"_method)
+    ([server](const crow::request&)
+    {
+        return RunOnMainThread(server, []() -> std::string
+        {
+            Camera3D* camera = GetEditorState()->GetEditorCamera();
+            if (camera == nullptr)
+            {
+                return ErrorJson("No editor camera").dump();
+            }
+            return NodeToJson(camera).dump();
+        });
+    });
+
+    // { position?: [x,y,z], rotation?: [x,y,z], lookAt?: [x,y,z] }
+    CROW_ROUTE(app, "/api/editor/camera").methods("PUT"_method)
+    ([server](const crow::request& req)
+    {
+        std::string body = req.body;
+        return RunOnMainThread(server, [body]() -> std::string
+        {
+            Camera3D* camera = GetEditorState()->GetEditorCamera();
+            auto parsed = crow::json::load(body);
+            if (camera == nullptr || !parsed)
+            {
+                return ErrorJson("No editor camera or bad JSON").dump();
+            }
+            if (parsed.has("position"))
+            {
+                camera->SetWorldPosition(JsonToVec3(parsed["position"]));
+            }
+            if (parsed.has("rotation"))
+            {
+                camera->SetWorldRotation(glm::quat(glm::radians(JsonToVec3(parsed["rotation"]))));
+            }
+            if (parsed.has("lookAt"))
+            {
+                camera->LookAt(JsonToVec3(parsed["lookAt"]), glm::vec3(0.0f, 1.0f, 0.0f));
+            }
+            return NodeToJson(camera).dump();
+        });
+    });
+
+    // --- Project -----------------------------------------------------------
+    CROW_ROUTE(app, "/api/project").methods("GET"_method)
+    ([server](const crow::request&)
+    {
+        return RunOnMainThread(server, []() -> std::string
+        {
+            EngineState* engine = GetEngineState();
+            crow::json::wvalue j;
+            j["name"] = engine->mProjectName;
+            j["path"] = engine->mProjectPath;
+            j["directory"] = engine->mProjectDirectory;
+            return j.dump();
+        });
+    });
+
+    CROW_ROUTE(app, "/api/project/open").methods("POST"_method)
+    ([server](const crow::request& req)
+    {
+        std::string body = req.body;
+        return RunOnMainThread(server, [body]() -> std::string
+        {
+            auto parsed = crow::json::load(body);
+            if (!parsed || !parsed.has("path"))
+            {
+                return ErrorJson("Missing 'path'").dump();
+            }
+            const std::string path = parsed["path"].s();
+            ActionManager::Get()->RequestOpenProject(path.c_str());
+            return SuccessJson();
+        });
+    });
+
+    CROW_ROUTE(app, "/api/project/new").methods("POST"_method)
+    ([server](const crow::request& req)
+    {
+        std::string body = req.body;
+        return RunOnMainThread(server, [body]() -> std::string
+        {
+            auto parsed = crow::json::load(body);
+            if (!parsed || !parsed.has("path"))
+            {
+                return ErrorJson("Missing 'path'").dump();
+            }
+            const std::string path = parsed["path"].s();
+            const std::string scene = parsed.has("scene") ? std::string(parsed["scene"].s()) : "SC_Default";
+            ActionManager::Get()->CreateNewProject(path.c_str(), false, scene.c_str());
+
+            // Land in the starting scene, ready to work in.
+            Asset* sceneAsset = LoadAsset(scene);
+            if (sceneAsset != nullptr && sceneAsset->Is(Scene::ClassRuntimeId()))
+            {
+                GetEditorState()->OpenEditScene(static_cast<Scene*>(sceneAsset));
+
+                // And land there again next time the project opens.
+                GetMutableEngineConfig()->mDefaultScene = scene;
+                GetMutableEngineConfig()->mDefaultEditorScene = scene;
+                WriteEngineConfig();
+            }
+            crow::json::wvalue j;
+            j["success"] = true;
+            j["project"] = GetEngineState()->mProjectPath;
+            j["scene"] = sceneAsset != nullptr ? scene : "";
+            return j.dump();
+        });
+    });
+
+    // --- Builds ------------------------------------------------------------
+    // { "target": "polyphase.linux.rpm" } or { "platform": "Windows", "embedded": false }
+    CROW_ROUTE(app, "/api/build").methods("POST"_method)
+    ([server](const crow::request& req)
+    {
+        std::string body = req.body;
+        return RunOnMainThread(server, [body]() -> std::string
+        {
+            auto parsed = crow::json::load(body);
+            if (!parsed || (!parsed.has("target") && !parsed.has("platform")))
+            {
+                return ErrorJson("Missing 'target' or 'platform'").dump();
+            }
+            if (ActionManager::Get()->IsBuildRunning())
+            {
+                return ErrorJson("A build is already running").dump();
+            }
+            const bool embedded = parsed.has("embedded") && parsed["embedded"].b();
+            if (parsed.has("target"))
+            {
+                ActionManager::Get()->BuildData(std::string(parsed["target"].s()), embedded);
+            }
+            else
+            {
+                const std::string name = parsed["platform"].s();
+                const Platform platform = StringToPlatform(name.c_str());
+                if (platform == Platform::Count)
+                {
+                    return ErrorJson("Unknown platform: " + name).dump();
+                }
+                ActionManager::Get()->BuildData(platform, embedded);
+            }
+            return SuccessJson();
+        });
+    });
+
+    CROW_ROUTE(app, "/api/build/status").methods("GET"_method)
+    ([server](const crow::request&)
+    {
+        return RunOnMainThread(server, []() -> std::string
+        {
+            LocalBuildState& build = ActionManager::Get()->GetBuildState();
+            crow::json::wvalue j;
+            j["running"] = ActionManager::Get()->IsBuildRunning();
+            j["exitCode"] = build.mExitCode.load();
+            {
+                std::lock_guard<std::mutex> lock(build.mOutputMutex);
+                const size_t keep = 8000;
+                j["output"] = build.mOutput.size() > keep ? build.mOutput.substr(build.mOutput.size() - keep) : build.mOutput;
+            }
+            return j.dump();
+        });
+    });
+}

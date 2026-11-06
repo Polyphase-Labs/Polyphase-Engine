@@ -536,6 +536,12 @@ void ReadCommandLineArgs(int32_t argc, char** argv)
                 ++i;
             }
         }
+        else if (strcmp(argv[i], "-bind") == 0)
+        {
+            OCT_ASSERT(i + 1 < argc);
+            sEngineConfig.mControllerBind = argv[i + 1];
+            ++i;
+        }
         else if (strcmp(argv[i], "-controller") == 0)
         {
             sEngineConfig.mControllerServer = true;
@@ -1031,6 +1037,13 @@ bool Initialize()
     return true;
 }
 
+static void (*sPostInputUpdateCallback)() = nullptr;
+
+void SetPostInputUpdateCallback(void (*callback)())
+{
+    sPostInputUpdateCallback = callback;
+}
+
 bool Update()
 {
     // In case there is a Lua stack leak, just reset it to 0 every frame.
@@ -1086,6 +1099,10 @@ bool Update()
     {
         SCOPED_FRAME_STAT("SYS");
         SYS_Update();
+        if (sPostInputUpdateCallback != nullptr)
+        {
+            sPostInputUpdateCallback();
+        }
     }
 
     if (sEngineState.mQuit)

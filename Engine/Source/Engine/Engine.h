@@ -111,6 +111,11 @@ void SetPaused(bool paused);
 bool IsPaused();
 void FrameStep();
 
+// Runs after INP_Update and the OS message pump each frame: the one moment simulated
+// input can be set so "just pressed" survives until the game reads it, and so it can
+// replace what the real mouse did this frame.
+void SetPostInputUpdateCallback(void (*callback)());
+
 void SetTimeDilation(float timeDilation);
 float GetTimeDilation();
 

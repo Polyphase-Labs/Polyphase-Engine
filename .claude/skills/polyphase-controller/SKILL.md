@@ -25,7 +25,8 @@ running editor's REST server, this skill does not apply.
 ## Prerequisites
 
 1. **Editor is running** in a project. The controller server is **EDITOR-only**.
-2. **Server enabled** in `Preferences → Network → Controller Server Enabled` (defaults to OFF), or launch the editor with `-controller [port]`, which turns it on for that run and listens on `127.0.0.1` only.
+2. **Server enabled** in `Preferences → Network → Controller Server Enabled` (defaults to OFF), or launch the editor with `-controller [port]`, which turns it on for that run. It listens on `127.0.0.1` unless launched with `-bind`.
+   A project must be open: most routes answer 403 until then. Use `POST /api/project/open` or `/api/project/new`.
 3. **Default port** is `7890` (configurable in the same Preferences pane).
 4. **Smoke test** before doing real work:
    ```bash
@@ -139,10 +140,17 @@ curl -X PUT http://localhost:7890/api/nodes/Lamp/transform \
      -H "Content-Type: application/json" \
      -d '{"position":[3,2,0]}'
 ```
-`POST /api/nodes` only accepts `type`, `name`, `parent` — initial transform/properties
-require separate follow-up calls. Omit `parent` and the node lands wherever
-`EXE_SpawnNode` defaults (typically the current selection or world root); always pass
-`parent` for deterministic placement.
+`POST /api/nodes` accepts `type` or `scene` (a saved scene, placed as a linked instance),
+`name`, `parent`, `position`, `rotation` and `scale`. Omit `parent` and the node goes under
+the scene root. Other properties take a follow-up call, and `/api/batch` keeps those cheap.
+
+`Physics` makes a body dynamic, so a floor with it on falls away. Static level geometry
+wants `Collision` only. The full route list, including scripts, Lua, input, stepping,
+terrain, timelines and node graphs, is in `.llm/ControlServer.md`.
+
+To test a game: set `mouseExclusive` before `POST /api/play/start` so the real mouse can't
+skew a run, drive it with `POST /api/input`, read state with `GET /api/nodes/<name>` or
+`/api/lua/eval`, and call `/api/input/release` when done.
 
 ### Attach a Lua script
 ```bash

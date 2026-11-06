@@ -49,8 +49,17 @@ Singleton: `NetworkModule::Get()`. Registered as root module in `PreferencesMana
 
 ## Command Line
 
-- `-controller [port]`: starts the server with the normal windowed editor, whatever the preference says. Listens on `127.0.0.1` only and doesn't change the saved preference. No port = the port from Preferences. Use this when a tool launches the editor and needs screenshots.
+- `-controller [port]`: starts the server with the normal windowed editor, whatever the preference says, and doesn't change the saved preference. No port = the port from Preferences. Use this when a tool launches the editor and needs screenshots.
+- `-bind <address>`: where the server listens. Default `127.0.0.1`, for the Preferences server and `-serve` too. Anything else opens it to the network; `/api/lua/eval`, `/api/scripts/write` and `/api/input` stay refused.
 - `-project <path> -serve [port]`: headless service, no window. Scene, node, asset and play routes work; `/api/screenshot*` and `/api/log` don't, because nothing renders and the log window never fills.
+
+## Request Guard
+
+`ControllerRequestGuard` (`ControllerServerApp.h`) runs before every route, addon routes included. It answers 403 to anything with an `Origin` header, because a web page can POST to localhost without a preflight and the server can run Lua. On loopback it also checks `Host`, which stops DNS rebinding. With no project open, only `/api/project*`, `/api/types*`, `/api/log`, `/api/preferences` and `/api/screenshot/editor` work.
+
+## Simulated Input Timing
+
+`ControllerInputTick` runs through `SetPostInputUpdateCallback`, after `INP_Update` and `SYS_Update`. Earlier in the frame the pump adds real mouse movement on top; later, in `ControllerServer::Tick`, `INP_Update` wipes "just pressed" before the game can read it.
 
 ## REST Endpoints
 
@@ -101,6 +110,36 @@ Singleton: `NetworkModule::Get()`. Registered as root module in `PreferencesMana
 | POST | `/api/assets/<name>/save` | Persist a dirty asset to disk |
 | POST | `/api/assets/<name>/delete` | Purge an asset |
 | POST | `/api/assets/import` | Import asset from disk path |
+
+### Game Development (ControllerServerGameRoutes.inl)
+| Method | Path | Action |
+|--------|------|--------|
+| GET | `/api/types`, `/api/types/editors` | Node and asset types; timeline track, clip and graph node types |
+| POST | `/api/undo`, `/api/redo` | Editor undo and redo |
+| POST | `/api/batch` | `{requests:[{method,path,body}], stopOnError}`, in order. Can't nest |
+| POST | `/api/nodes/<name>/duplicate` | Copy a node |
+| POST | `/api/nodes/<name>/properties/resize`, `/api/assets/<name>/properties/resize` | Resize an array property |
+| POST | `/api/assets/directories` | Create asset folders. `directory: ""` on `POST /api/assets` and `/api/assets/import` means the asset root |
+| GET, POST | `/api/scripts`, `/api/scripts/read`, `/api/scripts/write`, `/api/scripts/reload` | Lua under `Scripts/`. Write refuses code that doesn't compile unless `force` is set |
+| POST | `/api/lua/eval` | `{code}` in the live Lua state; returns the results as strings |
+| POST | `/api/input`, `/api/input/release` | `{events:[...]}`: key, mouseButton, mouseMove, mouseDelta, mouseExclusive, scroll, gamepadAxis, gamepadButton |
+| GET | `/api/input/keys` | Key names |
+| GET, POST, PUT | `/api/play/state`, `/api/play/step`, `/api/play/timescale` | Inspect, frame step (pause first), time scale |
+| GET, PUT | `/api/selection`, `/api/editor/camera` | Selection; editor camera position, rotation or lookAt |
+| GET, POST | `/api/project`, `/api/project/open`, `/api/project/new` | Project info, open, create. New lands in its scene and sets it as the default |
+| POST, GET | `/api/build`, `/api/build/status` | `{platform}` or `{target}`, then poll. Without a prebuilt `Release/Polyphase.exe` this compiles the engine |
+
+`POST /api/nodes` also takes `scene` (place a saved scene as a linked instance), `position`, `rotation` and `scale`, and defaults `parent` to the scene root. Nodes can be addressed as `uuid:<id>` as well as by name. Property JSON carries `typeName`, `displayName`, `category`, `tooltip`, `isArray`, `minCount`, `maxCount` and `enum`, which is what the inspector draws from GatherProperties. Node reference properties read and write as the node's name.
+
+### Editors (ControllerServerWorldRoutes.inl)
+| Method | Path | Action |
+|--------|------|--------|
+| GET, POST | `/api/terrain/<node>`, `/api/terrain/<node>/heights` | Read heights; set `cells` or a full `heights` grid. Undoable |
+| POST | `/api/voxels/<node>` | `cells` and/or `box`. Undoable |
+| POST | `/api/tiles/<node>` | `cells`, tile -1 erases. Undoable |
+| POST | `/api/instances/<node>` | Replace all instances. Undoable |
+| GET, POST, PUT | `/api/timelines/<asset>` + `/tracks`, `/clips`, `/bind`, `/keyframes`, `/clips/<t>/<c>/properties` | Tracks, clips and binding are undoable. A keyframe records the node's current state; keyframes and clip properties aren't undoable |
+| GET, POST, PUT | `/api/graphs/<asset>` + `/nodes`, `/nodes/<id>/delete`, `/links`, `/links/<id>/delete`, `/pins` | Node graphs. Not undoable; the editor has no actions for them |
 
 ### Diagnostics
 | Method | Path | Action |

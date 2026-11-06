@@ -27,10 +27,13 @@
 #pragma warning(pop)
 #endif
 
-// PIMPL implementation — owns the crow::SimpleApp instance
+#include "ControllerServerApp.h"
+#include "Engine.h"
+
+// PIMPL implementation — owns the Crow app instance
 struct ControllerServerImpl
 {
-    std::unique_ptr<crow::SimpleApp> mApp;
+    std::unique_ptr<ControllerApp> mApp;
 };
 
 ControllerServer* ControllerServer::sInstance = nullptr;
@@ -65,7 +68,7 @@ ControllerServer* ControllerServer::Get()
     return sInstance;
 }
 
-void ControllerServer::Start(int port, const char* bindAddress)
+void ControllerServer::Start(int port)
 {
     if (mRunning.load())
     {
@@ -73,22 +76,26 @@ void ControllerServer::Start(int port, const char* bindAddress)
     }
 
     mPort = port;
-    mImpl->mApp = std::make_unique<crow::SimpleApp>();
+    mImpl->mApp = std::make_unique<ControllerApp>();
 
     // Don't let Crow register signal handlers (would interfere with editor)
     mImpl->mApp->signal_clear();
     mImpl->mApp->port(static_cast<uint16_t>(mPort));
-    if (bindAddress != nullptr)
-    {
-        mImpl->mApp->bindaddr(bindAddress);
-    }
+
+    const std::string& configuredBind = GetEngineConfig()->mControllerBind;
+    const std::string bindAddress = configuredBind.empty() ? "127.0.0.1" : configuredBind;
+    mLoopbackOnly = (bindAddress == "127.0.0.1");
+    mImpl->mApp->bindaddr(bindAddress);
+    mImpl->mApp->get_middleware<ControllerRequestGuard>().mLoopbackOnly = mLoopbackOnly;
     mImpl->mApp->loglevel(crow::LogLevel::Warning);
 
     // Register all REST endpoints
     RegisterRoutes(mImpl->mApp.get(), this);
 
     mRunning.store(true);
+    ControllerRequestGuard::sProjectOpen.store(!GetEngineState()->mProjectPath.empty());
     mServerFuture = mImpl->mApp->run_async();
+    SetPostInputUpdateCallback(&ControllerInputTick);
 
     LogDebug("Controller Server started on port %d", mPort);
 
@@ -105,6 +112,8 @@ void ControllerServer::Stop()
     {
         return;
     }
+
+    SetPostInputUpdateCallback(nullptr);
 
     // Reject new requests so Crow workers never park on a future that will
     // never be ticked once the main thread enters Engine::Shutdown.
@@ -223,6 +232,9 @@ std::future<std::string> ControllerServer::QueueCommand(std::function<std::strin
 
 void ControllerServer::Tick()
 {
+    ControllerRequestGuard::sProjectOpen.store(!GetEngineState()->mProjectPath.empty());
+    ControllerGameTick();
+
     std::queue<std::unique_ptr<ControllerCommand>> batch;
 
     {

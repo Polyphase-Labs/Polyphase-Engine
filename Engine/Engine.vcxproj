@@ -1556,6 +1556,9 @@
     <ClInclude Include="Source\Editor\ControllerServer\ControllerServer.h" />
     <ClInclude Include="Source\Editor\CSharp\CSharpManager.h" />
     <ClInclude Include="Source\Editor\ControllerServer\ControllerServerRoutes.h" />
+    <ClInclude Include="Source\Editor\ControllerServer\ControllerServerApp.h" />
+    <None Include="Source\Editor\ControllerServer\ControllerServerGameRoutes.inl" />
+    <None Include="Source\Editor\ControllerServer\ControllerServerWorldRoutes.inl" />
     <ClInclude Include="Source\Editor\ControllerServer\ControllerServerTypes.h" />
     <ClInclude Include="Source\Editor\ControllerServer\EditorScreenshot.h" />
     <ClInclude Include="Source\Editor\Preferences\Network\NetworkModule.h" />

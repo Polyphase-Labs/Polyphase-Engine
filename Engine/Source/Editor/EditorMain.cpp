@@ -654,13 +654,13 @@ void EditorMain(int32_t argc, char** argv)
     NetworkModule* netModule = NetworkModule::Get();
     if (engineConfig->mControllerServer)
     {
-        // -controller wins over the preference, and only listens on this machine.
+        // -controller wins over the preference.
         int controllerPort = engineConfig->mControllerPort;
         if (controllerPort <= 0)
         {
             controllerPort = netModule ? netModule->GetPort() : engineConfig->mServicePort;
         }
-        ControllerServer::Get()->Start(controllerPort, "127.0.0.1");
+        ControllerServer::Get()->Start(controllerPort);
         if (netModule)
         {
             ControllerServer::Get()->SetLogRequests(netModule->GetLogRequests());

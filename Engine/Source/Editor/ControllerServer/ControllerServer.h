@@ -22,8 +22,9 @@ public:
     static void Destroy();
     static ControllerServer* Get();
 
-    // bindAddress null = Crow's default, every network interface.
-    void Start(int port, const char* bindAddress = nullptr);
+    // Listens on 127.0.0.1 unless the editor was launched with -bind.
+    void Start(int port);
+    bool IsLoopbackOnly() const { return mLoopbackOnly; }
     void Stop();
     void Restart(int port);
     bool IsRunning() const;
@@ -50,6 +51,7 @@ private:
     std::atomic<bool> mShuttingDown{ false };
     std::atomic<bool> mLogRequests{ false };
     int mPort = 7890;
+    bool mLoopbackOnly = true;
 
     std::mutex mQueueMutex;
     std::queue<std::unique_ptr<ControllerCommand>> mCommandQueue;

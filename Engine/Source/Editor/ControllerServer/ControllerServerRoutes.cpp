@@ -52,6 +52,8 @@
 #pragma warning(pop)
 #endif
 
+#include "ControllerServerApp.h"
+
 // ---------------------------------------------------------------------------
 // JSON Helpers
 // ---------------------------------------------------------------------------
@@ -193,6 +195,8 @@ static glm::vec4 JsonToColor(const crow::json::rvalue& j)
     return c;
 }
 
+static Node* FindNodeByIdentifier(World* world, const std::string& identifier);
+
 // Convert a JSON value to a Datum matching the given Property's type.
 // On failure, fills outError with a human-readable message and returns false.
 // Handles the full settable type range — primitives, Vector/Vector2D/Color,
@@ -259,6 +263,23 @@ static bool BuildDatumFromJson(const Property& prop,
         return true;
     }
     default:
+        if (IsNodeDatumType(type))
+        {
+            std::string nodeName = jsonValue.s();
+            Node* node = nullptr;
+            if (!nodeName.empty())
+            {
+                node = FindNodeByIdentifier(GetWorld(0), nodeName);
+                if (node == nullptr)
+                {
+                    outError = "Node not found: " + nodeName;
+                    return false;
+                }
+            }
+            outDatum.SetType(type);
+            outDatum.PushBack(node != nullptr ? ResolveWeakPtr<Node>(node) : WeakPtr<Node>());
+            return true;
+        }
         outError = "Unsupported property type for set";
         return false;
     }
@@ -324,17 +345,70 @@ static crow::json::wvalue DatumToJson(const Datum& datum, uint32_t index = 0)
         break;
     }
     default:
+        if (IsNodeDatumType(datum.GetType()))
+        {
+            Node* node = datum.GetNode(index).Get();
+            j = node != nullptr ? node->GetName() : "";
+            break;
+        }
         j = "(unsupported type)";
         break;
     }
     return j;
 }
 
+static const char* DatumTypeName(DatumType type)
+{
+    switch (type)
+    {
+    case DatumType::Integer: return "Integer";
+    case DatumType::Short: return "Short";
+    case DatumType::Byte: return "Byte";
+    case DatumType::Float: return "Float";
+    case DatumType::Bool: return "Bool";
+    case DatumType::String: return "String";
+    case DatumType::Vector: return "Vector";
+    case DatumType::Vector2D: return "Vector2D";
+    case DatumType::Color: return "Color";
+    case DatumType::Asset: return "Asset";
+    case DatumType::Scene: return "Scene";
+    case DatumType::Material: return "Material";
+    case DatumType::TileSet: return "TileSet";
+    case DatumType::TileMap: return "TileMap";
+    case DatumType::Timeline: return "Timeline";
+    case DatumType::NodeGraphAsset: return "NodeGraphAsset";
+    default: return IsNodeDatumType(type) ? "Node" : "Other";
+    }
+}
+
+// Everything the inspector draws from GatherProperties, so a client can build the same controls.
 static crow::json::wvalue PropertyToJson(const Property& prop)
 {
     crow::json::wvalue j;
     j["name"] = prop.mName;
     j["type"] = static_cast<int>(prop.GetType());
+    j["typeName"] = DatumTypeName(prop.GetType());
+    j["displayName"] = prop.mDisplayName.empty() ? prop.mName : prop.mDisplayName;
+    j["category"] = prop.mCategory != nullptr ? prop.mCategory : "";
+    if (!prop.mTooltip.empty())
+    {
+        j["tooltip"] = prop.mTooltip;
+    }
+    if (prop.IsVector())
+    {
+        j["isArray"] = true;
+        j["minCount"] = prop.mMinCount;
+        j["maxCount"] = prop.mMaxCount;
+    }
+    if (prop.mEnumCount > 0 && prop.mEnumStrings != nullptr)
+    {
+        crow::json::wvalue::list options;
+        for (int32_t i = 0; i < prop.mEnumCount; ++i)
+        {
+            options.push_back(std::string(prop.mEnumStrings[i]));
+        }
+        j["enum"] = std::move(options);
+    }
 
     uint32_t count = prop.GetCount();
     if (count == 1)
@@ -363,6 +437,8 @@ static crow::json::wvalue NodeToJson(Node* node)
 
     j["name"] = node->GetName();
     j["type"] = node->GetTypeName();
+    node->EnsurePersistentUuid();
+    j["uuid"] = std::to_string(node->GetPersistentUuid());
     j["active"] = node->IsActive();
     j["visible"] = node->IsVisible();
 
@@ -420,6 +496,26 @@ static Node* FindNodeByIdentifier(World* world, const std::string& identifier)
         }
     }
 
+    // "uuid:<id>" from a node's JSON: stays right when names repeat.
+    if (identifier.rfind("uuid:", 0) == 0)
+    {
+        const uint64_t uuid = strtoull(identifier.c_str() + 5, nullptr, 10);
+        Node* byUuid = world->FindNodeByUuid(uuid);
+        if (byUuid == nullptr && world->GetRootNode() != nullptr)
+        {
+            // The world's map only holds nodes registered at load, not ones made since.
+            world->GetRootNode()->Traverse([&](Node* candidate)
+            {
+                if (byUuid == nullptr && candidate->GetPersistentUuid() == uuid)
+                {
+                    byUuid = candidate;
+                }
+                return byUuid == nullptr;
+            });
+        }
+        return byUuid;
+    }
+
     Node* node = world->FindNode(identifier);
     return node;
 }
@@ -436,9 +532,16 @@ static void LogRequest(ControllerServer* server, const char* method, const char*
 // Route Registration
 // ---------------------------------------------------------------------------
 
+#include "ControllerServerGameRoutes.inl"
+#include "ControllerServerWorldRoutes.inl"
+
 void RegisterRoutes(void* appPtr, ControllerServer* server)
 {
-    crow::SimpleApp& app = *static_cast<crow::SimpleApp*>(appPtr);
+    ControllerApp& app = *static_cast<ControllerApp*>(appPtr);
+
+    RegisterGameRoutes(app, server);
+    RegisterWorldRoutes(app, server);
+
     // ------------------------------------------------------------------
     // GET /api/scene — Current scene info
     // ------------------------------------------------------------------
@@ -572,7 +675,8 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
             }
 
             std::string sceneName = parsed["name"].s();
-            Asset* asset = AssetManager::Get()->GetAsset(sceneName);
+            // LoadAsset, not GetAsset: after a project opens, scenes are on disk but not in memory yet.
+            Asset* asset = LoadAsset(sceneName);
             Scene* scene = asset ? asset->As<Scene>() : nullptr;
 
             if (scene == nullptr)
@@ -890,17 +994,31 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
         auto future = server->QueueCommand([body]() -> std::string
         {
             auto parsed = crow::json::load(body);
-            if (!parsed || !parsed.has("type"))
+            if (!parsed || (!parsed.has("type") && !parsed.has("scene")))
             {
-                return ErrorJson("Missing 'type' field").dump();
+                return ErrorJson("Missing 'type' or 'scene' field").dump();
             }
 
-            std::string typeName = parsed["type"].s();
-
-            Node* newNode = ActionManager::Get()->EXE_SpawnNode(typeName.c_str());
-            if (newNode == nullptr)
+            Node* newNode = nullptr;
+            if (parsed.has("scene"))
             {
-                return ErrorJson("Failed to spawn node of type: " + typeName).dump();
+                // A saved scene placed as a linked instance: the engine's prefab.
+                const std::string sceneName = parsed["scene"].s();
+                Asset* sceneAsset = LoadAsset(sceneName);
+                if (sceneAsset == nullptr || !sceneAsset->Is(Scene::ClassRuntimeId()))
+                {
+                    return ErrorJson("Scene not found: " + sceneName).dump();
+                }
+                newNode = ActionManager::Get()->EXE_SpawnNode(static_cast<Scene*>(sceneAsset));
+            }
+            else
+            {
+                std::string typeName = parsed["type"].s();
+                newNode = ActionManager::Get()->EXE_SpawnNode(typeName.c_str());
+                if (newNode == nullptr)
+                {
+                    return ErrorJson("Failed to spawn node of type: " + typeName).dump();
+                }
             }
 
             if (parsed.has("name"))
@@ -925,6 +1043,24 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
                     // next request against it.
                     return ErrorJson("Parent node not found: " + parentName).dump();
                 }
+            }
+            else if (newNode->GetParent() == nullptr)
+            {
+                // EXE_SpawnNode leaves the node detached, so with no parent it
+                // would never join the scene.
+                Node* root = GetWorld(0)->GetRootNode();
+                if (root != nullptr && root != newNode)
+                {
+                    ActionManager::Get()->EXE_AttachNode(newNode, root, -1, -1);
+                }
+            }
+
+            if (newNode->IsNode3D())
+            {
+                Node3D* n3d = static_cast<Node3D*>(newNode);
+                if (parsed.has("position")) ActionManager::Get()->EXE_SetWorldPosition(n3d, JsonToVec3(parsed["position"]));
+                if (parsed.has("rotation")) ActionManager::Get()->EXE_SetWorldRotation(n3d, glm::quat(glm::radians(JsonToVec3(parsed["rotation"]))));
+                if (parsed.has("scale")) ActionManager::Get()->EXE_SetWorldScale(n3d, JsonToVec3(parsed["scale"]));
             }
 
             return NodeToJson(newNode).dump();
@@ -1542,6 +1678,18 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
             std::string path = parsed["path"].s();
             bool wantScene = parsed.has("scene") && parsed["scene"].b();
 
+            if (parsed.has("directory"))
+            {
+                const std::string directory = parsed["directory"].s();
+                AssetDir* importDir = directory.empty() ? AssetManager::Get()->FindProjectDirectory()
+                                                        : AssetManager::Get()->GetAssetDirFromPath(directory);
+                if (importDir == nullptr)
+                {
+                    return ErrorJson("Asset directory not found: " + directory).dump();
+                }
+                GetEditorState()->SetAssetDirectory(importDir, false);
+            }
+
             Asset* imported = nullptr;
             if (wantScene)
             {
@@ -1835,7 +1983,9 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
                 return ErrorJson("Unknown asset type: " + typeStr).dump();
             }
 
-            AssetDir* dir = AssetManager::Get()->GetAssetDirFromPath(dirPath);
+            // Empty = the project's asset root. POST /api/assets/directories makes folders.
+            AssetDir* dir = dirPath.empty() ? AssetManager::Get()->FindProjectDirectory()
+                                            : AssetManager::Get()->GetAssetDirFromPath(dirPath);
             if (dir == nullptr)
             {
                 return ErrorJson("Asset directory not found: " + dirPath).dump();

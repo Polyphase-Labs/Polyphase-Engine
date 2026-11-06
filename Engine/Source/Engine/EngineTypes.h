@@ -492,6 +492,10 @@ struct EngineConfig
     bool mControllerServer = false;
     int32_t mControllerPort = 0;
 
+    // -bind <address>: where the controller listens. Empty = 127.0.0.1. Anything
+    // else opens it to the network; Lua, script writes and input stay refused.
+    std::string mControllerBind;
+
     // Set when the editor was launched with --addon-recovery=<pid>. Value is
     // the PID of the prior editor process whose sentinel JSON we should look
     // for. EditorMain reads this on startup and triggers the addon-recovery
