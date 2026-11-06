@@ -1549,6 +1549,7 @@ void CloseProject(bool unloadNativeAddons)
     sEngineState.mProjectName = "";
     sEngineState.mProjectPath = "";
     sEngineState.mProjectDirectory = "";
+    sEngineConfig.mProjectPath = "";
 }
 #endif
 
@@ -1574,6 +1575,9 @@ void LoadProject(const std::string& path, bool discoverAssets)
     }
 #endif
 
+    // After ResetEngineConfig: it clears this too, and readers such as the Game Preview's
+    // Project Settings preset go by the config however the project was opened.
+    sEngineConfig.mProjectPath = path;
     sEngineState.mProjectPath = path;
     sEngineState.mProjectDirectory = path.substr(0, path.find_last_of("/\\") + 1);
 
