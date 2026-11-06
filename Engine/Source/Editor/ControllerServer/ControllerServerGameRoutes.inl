@@ -253,17 +253,40 @@ static std::string UrlDecode(const std::string& text)
     return out;
 }
 
-// The Game Preview, and the window during play, follow the project size. Its
-// "Project Settings" preset needs the config's project path, which only the -project
-// argument sets, so a project opened any other way fell back to the build target's size.
-static void ApplyProjectPreview()
+// The same move as dragging an asset onto a folder in the browser.
+static std::string MoveAssetStub(AssetStub* stub, AssetDir* dir)
 {
-    EngineConfig* config = GetMutableEngineConfig();
-    if (config->mProjectPath.empty())
+    if (stub->mDirectory == dir)
     {
-        config->mProjectPath = GetEngineState()->mProjectPath;
+        return "";
     }
-    GetGamePreview()->ApplyProjectDefaults();
+    if (stub->mEngineAsset || dir->mEngineDir || dir->mAddonDir)
+    {
+        return "Engine and addon assets stay where they are";
+    }
+    const std::string newPath = dir->mPath + stub->mName + ".oct";
+    if (SYS_DoesFileExist(newPath.c_str(), false))
+    {
+        return "Already a file there: " + newPath;
+    }
+    if (!SYS_Rename(stub->mPath.c_str(), newPath.c_str()))
+    {
+        return "Could not move " + stub->mPath + " to " + newPath;
+    }
+    stub->mDirectory->RemoveAssetStub(stub);
+    dir->mAssetStubs.push_back(stub);
+    stub->mDirectory = dir;
+    stub->mPath = newPath;
+    return "";
+}
+
+static void GatherDirAssets(AssetDir* dir, std::vector<AssetStub*>& outStubs)
+{
+    outStubs.insert(outStubs.end(), dir->mAssetStubs.begin(), dir->mAssetStubs.end());
+    for (AssetDir* child : dir->mChildDirs)
+    {
+        GatherDirAssets(child, outStubs);
+    }
 }
 
 static bool SameProjectPath(const std::string& a, const std::string& b)
@@ -600,6 +623,181 @@ static void RegisterGameRoutes(ControllerApp& app, ControllerServer* server)
             crow::json::wvalue j;
             j["success"] = true;
             j["path"] = dir->mPath;
+            return j.dump();
+        });
+    });
+
+    // POST /api/directories/delete — { path, recursive }. A folder with assets in it only
+    // goes with recursive true. A tab showing one of its scenes closes, unless it's the
+    // scene you're on.
+    CROW_ROUTE(app, "/api/directories/delete").methods("POST"_method)
+    ([server](const crow::request& req)
+    {
+        std::string body = req.body;
+        return RunOnMainThread(server, [body]() -> std::string
+        {
+            auto parsed = crow::json::load(body);
+            if (!parsed || !parsed.has("path"))
+            {
+                return ErrorJson("Missing 'path'").dump();
+            }
+            const std::string path = parsed["path"].s();
+            AssetDir* dir = AssetManager::Get()->GetAssetDirFromPath(path);
+            if (dir == nullptr)
+            {
+                return ErrorJson("Asset directory not found: " + path).dump();
+            }
+            if (dir == AssetManager::Get()->FindProjectDirectory() || dir->mEngineDir || dir->mAddonDir)
+            {
+                return ErrorJson("Can't delete this folder: " + path).dump();
+            }
+
+            std::vector<AssetStub*> stubs;
+            GatherDirAssets(dir, stubs);
+            const bool recursive = parsed.has("recursive") && parsed["recursive"].b();
+            if (!stubs.empty() && !recursive)
+            {
+                return ErrorJson(path + " has " + std::to_string(stubs.size()) + " assets in it. Pass recursive true to delete them too").dump();
+            }
+            auto isDoomed = [&stubs](const EditScene& scene)
+            {
+                return scene.mSceneAsset.Get() != nullptr &&
+                       std::any_of(stubs.begin(), stubs.end(), [&scene](AssetStub* stub) { return stub->mAsset == scene.mSceneAsset.Get(); });
+            };
+            EditScene* current = GetEditorState()->GetEditScene();
+            if (current != nullptr && isDoomed(*current))
+            {
+                return ErrorJson("Open another scene first: " + current->mSceneAsset.Get()->GetName() + " is in this folder").dump();
+            }
+            std::vector<EditScene>& tabs = GetEditorState()->mEditScenes;
+            for (int32_t i = int32_t(tabs.size()) - 1; i >= 0; --i)
+            {
+                if (isDoomed(tabs[i]))
+                {
+                    GetEditorState()->CloseEditScene(i);
+                }
+            }
+
+            const std::string diskPath = dir->mPath;
+            for (AssetStub* stub : stubs)
+            {
+                ActionManager::Get()->DeleteAsset(stub);
+            }
+            ActionManager::Get()->DeleteAssetDir(dir);
+
+            std::error_code error;
+            std::filesystem::remove_all(diskPath, error);
+            if (error)
+            {
+                return ErrorJson("Folder removed but still on disk: " + diskPath + ": " + error.message()).dump();
+            }
+            crow::json::wvalue j;
+            j["success"] = true;
+            j["deletedAssets"] = stubs.size();
+            return j.dump();
+        });
+    });
+
+    // POST /api/assets/<name>/move — { directory, name }: another folder, a new name, or both.
+    CROW_ROUTE(app, "/api/assets/<string>/move").methods("POST"_method)
+    ([server](const crow::request& req, const std::string& name)
+    {
+        std::string body = req.body;
+        std::string assetName = name;
+        return RunOnMainThread(server, [body, assetName]() -> std::string
+        {
+            auto parsed = crow::json::load(body);
+            AssetStub* stub = AssetManager::Get()->GetAssetStub(assetName);
+            if (!parsed || stub == nullptr)
+            {
+                return ErrorJson("Asset not found: " + assetName).dump();
+            }
+            if (parsed.has("directory"))
+            {
+                const std::string directory = parsed["directory"].s();
+                AssetDir* dir = directory.empty() ? AssetManager::Get()->FindProjectDirectory()
+                                                  : AssetManager::Get()->GetAssetDirFromPath(directory);
+                if (dir == nullptr)
+                {
+                    return ErrorJson("Asset directory not found: " + directory).dump();
+                }
+                const std::string error = MoveAssetStub(stub, dir);
+                if (!error.empty())
+                {
+                    return ErrorJson(error).dump();
+                }
+            }
+            if (parsed.has("name") && std::string(parsed["name"].s()) != stub->mName)
+            {
+                if (stub->mAsset == nullptr)
+                {
+                    AssetManager::Get()->LoadAsset(*stub);
+                }
+                if (stub->mAsset == nullptr || !AssetManager::Get()->RenameAsset(stub->mAsset, parsed["name"].s()))
+                {
+                    return ErrorJson("Could not rename " + assetName).dump();
+                }
+            }
+            crow::json::wvalue j;
+            j["success"] = true;
+            j["name"] = stub->mName;
+            j["path"] = stub->mPath;
+            return j.dump();
+        });
+    });
+
+    // POST /api/assets/<name>/copy — { name, directory }: a save-as. The copy gets its own
+    // uuid, and a number after the name if the name is taken.
+    CROW_ROUTE(app, "/api/assets/<string>/copy").methods("POST"_method)
+    ([server](const crow::request& req, const std::string& name)
+    {
+        std::string body = req.body;
+        std::string assetName = name;
+        return RunOnMainThread(server, [body, assetName]() -> std::string
+        {
+            auto parsed = crow::json::load(body);
+            AssetStub* source = AssetManager::Get()->GetAssetStub(assetName);
+            if (!parsed || source == nullptr)
+            {
+                return ErrorJson("Asset not found: " + assetName).dump();
+            }
+            if (!parsed.has("name"))
+            {
+                return ErrorJson("Missing 'name'").dump();
+            }
+
+            AssetDir* dir = source->mDirectory;
+            if (parsed.has("directory"))
+            {
+                const std::string directory = parsed["directory"].s();
+                dir = directory.empty() ? AssetManager::Get()->FindProjectDirectory()
+                                        : AssetManager::Get()->GetAssetDirFromPath(directory);
+                if (dir == nullptr)
+                {
+                    return ErrorJson("Asset directory not found: " + directory).dump();
+                }
+            }
+
+            const std::string newName = parsed["name"].s();
+            if (AssetManager::Get()->DoesAssetExist(newName))
+            {
+                return ErrorJson("An asset is already called " + newName).dump();
+            }
+            GetEditorState()->DuplicateAsset(source, newName.c_str());
+            AssetStub* copy = AssetManager::Get()->GetAssetStub(newName);
+            if (copy == nullptr)
+            {
+                return ErrorJson("Failed to copy " + assetName).dump();
+            }
+            const std::string error = MoveAssetStub(copy, dir);
+            if (!error.empty())
+            {
+                return ErrorJson(error).dump();
+            }
+            crow::json::wvalue j;
+            j["success"] = true;
+            j["name"] = copy->mName;
+            j["path"] = copy->mPath;
             return j.dump();
         });
     });
@@ -1122,7 +1320,6 @@ static void RegisterGameRoutes(ControllerApp& app, ControllerServer* server)
                     return "";
                 }
                 GetProjectSelectWindow()->Close();
-                ApplyProjectPreview();
                 crow::json::wvalue j;
                 j["success"] = true;
                 j["project"] = GetEngineState()->mProjectPath;
@@ -1181,7 +1378,7 @@ static void RegisterGameRoutes(ControllerApp& app, ControllerServer* server)
             if (parsed.has("fullscreen")) config->mFullscreen = parsed["fullscreen"].b();
             WriteEngineConfig();
 
-            ApplyProjectPreview();
+            GetGamePreview()->ApplyProjectDefaults();
             return SuccessJson();
         });
     });

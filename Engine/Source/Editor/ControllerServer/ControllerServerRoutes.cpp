@@ -17,6 +17,7 @@
 #include "World.h"
 #include "Log.h"
 #include "AssetManager.h"
+#include "Assets/Font.h"
 #include "Assets/Scene.h"
 #include "Nodes/Node.h"
 #include "Nodes/3D/Node3d.h"
@@ -585,15 +586,24 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
             EditorState* editorState = GetEditorState();
             EditScene* editScene = editorState->GetEditScene();
 
-            if (editScene && editScene->mSceneAsset.Get() != nullptr)
+            const std::string editName = editScene && editScene->mSceneAsset.Get() != nullptr
+                ? editScene->mSceneAsset.Get()->GetName() : std::string();
+            std::string sceneName = editName;
+
+            // During play the game can LoadScene away from the tab that started it, and
+            // what's running is the question. editScene stays the tab.
+            World* world = GetWorld(0);
+            if (editorState->mPlayInEditor && world != nullptr && world->GetRootNode() != nullptr)
             {
-                j["scene"] = editScene->mSceneAsset.Get()->GetName();
-            }
-            else
-            {
-                j["scene"] = "";
+                Scene* running = world->GetRootNode()->GetScene();
+                if (running != nullptr)
+                {
+                    sceneName = running->GetName();
+                }
             }
 
+            j["scene"] = sceneName;
+            j["editScene"] = editName;
             j["playing"] = editorState->mPlayInEditor;
             j["paused"] = editorState->mPaused;
 
@@ -611,6 +621,7 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
     //           "createSkybox": bool (default true, 3D only),
     //           "createDirectionalLight": bool (default true, 3D only),
     //           "createUICanvas": bool (default true, 3D only),
+    //           "directory": string (asset folder, default the current one),
     //           "open": bool (default true) }
     // ------------------------------------------------------------------
     CROW_ROUTE(app, "/api/scene/new").methods("POST"_method)
@@ -663,7 +674,19 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
             if (parsed.has("open"))
                 open = parsed["open"].b();
 
-            Scene* scene = ActionManager::Get()->CreateNewScene(sceneName.c_str(), sceneTypeInt, createCamera, createSkybox, createDirectionalLight, createUICanvas);
+            AssetDir* targetDir = nullptr;
+            if (parsed.has("directory"))
+            {
+                const std::string directory = parsed["directory"].s();
+                targetDir = directory.empty() ? AssetManager::Get()->FindProjectDirectory()
+                                              : AssetManager::Get()->GetAssetDirFromPath(directory);
+                if (targetDir == nullptr)
+                {
+                    return ErrorJson("Asset directory not found: " + directory).dump();
+                }
+            }
+
+            Scene* scene = ActionManager::Get()->CreateNewScene(sceneName.c_str(), sceneTypeInt, createCamera, createSkybox, createDirectionalLight, createUICanvas, targetDir);
             if (scene == nullptr)
             {
                 return ErrorJson("Failed to create scene: " + sceneName).dump();
@@ -1712,6 +1735,12 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
             std::string path = parsed["path"].s();
             bool wantScene = parsed.has("scene") && parsed["scene"].b();
 
+            // No brotli in the engine. The tool that made the .woff2 can give a .ttf.
+            if (path.size() > 6 && path.compare(path.size() - 6, 6, ".woff2") == 0)
+            {
+                return ErrorJson("WOFF2 needs converting first: python -m fontTools.ttLib.woff2 decompress <font>.woff2, then import the .ttf. .ttf, .otf and .woff import directly").dump();
+            }
+
             TextureImportFixupModal::AutoChoice textureChoice = TextureImportFixupModal::AutoChoice::Resize;
             if (parsed.has("nonPowerOfTwo"))
             {
@@ -1860,6 +1889,14 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
                 item["from"] = fix.mSrcSampleRate;
                 item["to"] = fix.mDstSampleRate;
                 fixups.push_back(std::move(item));
+            }
+
+            // The atlas bakes at one size and text above it blurs, so a font for big
+            // headings wants its size set here. 96 is the most the atlas takes.
+            if (parsed.has("fontSize") && imported->GetType() == Font::GetStaticType())
+            {
+                static_cast<Font*>(imported)->SetSize(int32_t(parsed["fontSize"].i()));
+                AssetManager::Get()->SaveAsset(imported->GetName());
             }
 
             crow::json::wvalue j;
