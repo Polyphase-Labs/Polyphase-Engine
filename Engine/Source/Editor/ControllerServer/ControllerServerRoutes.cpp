@@ -1874,6 +1874,22 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
                     GetEditorState()->OpenEditScene(restore);
                 }
             }
+            else if (parsed.has("combine") && parsed["combine"].b())
+            {
+                // One asset from every mesh in the file. A skinned model comes out as one
+                // SkeletalMesh with a section per mesh and the file's clips, where ImportAsset
+                // makes an asset per mesh. Materials and textures land beside it.
+                MeshImportOptions meshOptions;
+                meshOptions.mPlaceInSubdirectory = false;
+                if (parsed.has("importMaterials")) meshOptions.mImportMaterials = parsed["importMaterials"].b();
+                if (parsed.has("importTextures"))  meshOptions.mImportTextures  = parsed["importTextures"].b();
+                const std::string assetName = parsed.has("name") ? std::string(parsed["name"].s()) : std::string();
+                imported = ActionManager::Get()->ImportAssetCombined(path, assetName, &meshOptions);
+                if (imported == nullptr)
+                {
+                    return ErrorJson("Failed to import asset: " + path).dump();
+                }
+            }
             else
             {
                 imported = ActionManager::Get()->ImportAsset(path);
