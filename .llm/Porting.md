@@ -37,9 +37,10 @@ Y is up and handedness matches three.js, so positions and yaw copy across unchan
 `Node3D:SetRotation` is Rz*Ry*Rx: X is applied first. three.js Euler XYZ is Rx*Ry*Rz, Z first, so yaw-only rotation
 matches, and anything on more than one axis needs `SetRotationQuat(Vec(x, y, z, w))`.
 
-A `Camera3D` looks along -Z, as does a light. An engine whose objects face +Z needs the camera turned 180 about Y inside
-a parent that keeps the source's transform: then child viewmodels and offsets copy across unchanged. Kitlig Play's
-Camera works this way. A Kitlig directional light points at its local -Y, not along its forward axis.
+A `Camera3D` looks along -Z. An engine whose objects face +Z needs the camera turned 180 about Y inside a parent that
+keeps the source's transform: then child viewmodels and offsets copy across unchanged. Kitlig Play's Camera works this
+way. A `DirectionalLight3D` shines along the opposite of `GetForwardVector`, so a light travelling down and towards +Z is
+Rotation `[30, 0, 0]`. A Kitlig directional light points at its local -Y, not along its forward axis.
 
 ## Scene and entities
 
@@ -187,6 +188,7 @@ middle, 8 bottom right, 16 fill.
 
 | JavaScript | Lua |
 |---|---|
+| Numbers are doubles | Lua here is built with `LUA_32BITS`: floats are 32-bit and integers stop at 2147483647. At x = 50 a float moves in steps of 4e-6, so `a + b - b == a` can fail, and any `<` that decided touching from overlapping in a source's physics needs a small tolerance. Times and counters drift too: keep them short-lived. Also Lua 5.3, so `math.atan(y, x)` and `//` work |
 | `array[0]` | Tables start at 1. Emit data with `[0]=` to keep the source's indices: `{[0]={1,2},{3,4}}` |
 | `array.length` | `#t`, which doesn't count `[0]` |
 | `array.push(x)` | `t[#t + 1] = x` |
@@ -201,6 +203,12 @@ middle, 8 bottom right, 16 fill.
 | `class` with `this` | Script table with `self` |
 | Closures | The same |
 
+## Porting a physics loop
+
+Port it line for line, then prove it against the source: run the source's own algorithm in Node, in doubles, on the same
+colliders with the same input, and compare where each stops. That splits "my port is wrong" from "the original does
+this" in minutes. `dev/dungeon-blaster/Tools/reference-physics.mjs` is the shape.
+
 ## Testing contract
 
 | Need | How |
@@ -210,4 +218,6 @@ middle, 8 bottom right, 16 fill.
 | Set up a test | Marked setup steps, kept out of shipped scripts. `debug.getupvalue` reaches a script's locals |
 | See it | `view game`; `view editor` for the whole window |
 | Errors | `view log` with `minSeverity` 2 |
+| Stuck player | Walk every room, hug every wall and pass every gap by input, reading position over time. `dev/dungeon-blaster/Tools/walk-test.mjs` |
+| A bot that stalls | Give every goal and wait a hard timeout, and fail loudly when nothing in the game changes for 40 s. A bot circling a pickup the game refuses looks exactly like a stuck character |
 | Selected button | `Button.GetSelected():GetName()` |

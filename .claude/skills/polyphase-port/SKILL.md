@@ -135,6 +135,9 @@ node Tools/Port/drive-test.mjs rules.mjs --pad -- 1 1    # the same on a simulat
 node Tools/Port/nav-test.mjs nav-steps.json --shots out  # every menu by pad, keyboard and mouse
 ```
 
+Add a stuck test for anything that walks: every wall, corner and doorway by input, reading position, with enemies
+switched off as marked setup. Every wait in a test needs a hard timeout, and no change for 40 s should fail the run.
+
 The bar for done:
 
 1. The game plays start to finish, by keyboard and by gamepad, with zero errors in `view log`.
@@ -178,6 +181,8 @@ files into the package afterwards.
 | Names are global to `FindNode` | Give a repeated child a unique name, set its properties, then rename it last with `Name` |
 | A skinned model comes in static | Import with `combine`, not `scene` |
 | `GetLoadedSceneName` is empty in the first scene | Put the name in a script field |
+| Lua numbers are 32-bit | `LUA_32BITS`: a source's double maths loses precision. Strict "touching isn't overlapping" tests need a tolerance |
+| A character that seems stuck | Check it's not your test bot first, then run the source's algorithm in Node on the same colliders: the stop may be in the original |
 | Sound must be 44.1 kHz wav | Convert first. No mp3 or ogg import |
 | Font weights and italics are separate assets | Import each. There's no synthetic bold or italic |
 | Font atlas is one size, 96 at most | Text above its size blurs. Set `fontSize` on import |

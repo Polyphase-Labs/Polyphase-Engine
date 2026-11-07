@@ -15,8 +15,8 @@ static const McpGuideTopic kMcpGuideTopics[] =
     { "porting", R"GUIDE(Porting a game into Polyphase
 
 Order of work:
-1. project new, then project set_settings for the window size. Launch with -mcp <port>.
-2. Convert assets first (guide assets). Import models as scenes, then sound, textures and fonts.
+1. project new, then project set_settings for the window size. Launch with -mcp <port>. A port of a Kitlig game goes in its Kitlig project at dev/<slug>, the slug of its web/<slug> folder; project new names the project after the folder.
+2. Convert assets first (guide assets). Import models as scenes, rigged models with combine, then sound, textures and fonts.
 3. Write the Lua (guide scripts). Port game logic as is: same constants, same order of updates.
 4. Build each scene with batch, a few hundred requests at a time. Use one script per scene so a scene can be rebuilt.
 5. Build the UI (guide ui), then wire gamepad focus.
@@ -24,7 +24,7 @@ Order of work:
 7. Compare screenshots with the original at the same camera spot, then tune light and sky.
 8. build start, poll build status. The package reuses Release/Polyphase.exe, so an engine change needs a fresh Release build first.
 
-Mapping in brief: entity to node; parent to parent; primitive box to SM_Cube (it's 2 units wide, so halve the scale); model to a linked scene or StaticMesh3D; repeated uniform-scale props to InstancedMesh3D; directional or point light to DirectionalLight or PointLight3D; HTML overlay to widgets under a Canvas; CSS font to one Font asset per weight and style; shader material to MaterialLite plus Lua animating UVs or colour.
+Mapping in brief: entity to node; parent to parent, then set Position, Rotation and Scale on the child, because node create takes world values and attaching keeps the world transform; primitive box to SM_Cube (it's 2 units wide, so halve the scale); model to a linked scene or StaticMesh3D; rigged model to SkeletalMesh3D; repeated uniform-scale props to InstancedMesh3D; directional or point light to DirectionalLight3D or PointLight3D; HTML overlay to widgets under a Canvas; CSS font to one Font asset per weight and style; shader material to MaterialLite plus Lua animating UVs or colour.
 
 Keep a script that rebuilds everything from an empty project. Hand edits over MCP are lost the next time a scene is rebuilt.
 
@@ -41,7 +41,12 @@ A script is a global table named after its file, attached with node_properties s
 
 Write with scripts write; it refuses code that doesn't compile. Other files load with Script.Load('Name').
 
+A script's Start runs on its first Tick, in tree order, so a node that sets up shared state goes first in the scene.
+world:GetLoadedSceneName() is empty for the scene play started in.
+
 Common calls: world:FindNode('Name'), node:FindChild('Name'), node:SetPosition(Vec(x, y, z)), node:SetRotation(Vec(x, y, z)) in degrees, node:SetVisible(on), cam:LookAt(point), world:LoadScene('SC_Name'), LoadAsset('name'), Audio.PlaySound2D(asset, volume, pitch, start, loop), Audio.StopAllSounds(), particle:EnableEmission(on), particle:Reset().
+
+Numbers are 32-bit: Lua is built with LUA_32BITS, floats have about 7 digits and integers stop at 2147483647. Physics ported from doubles needs a small tolerance in its overlap tests.
 
 From JavaScript: arrays start at 1, and a table given [0]= keeps source indices. != is ~=, && is and, || is or. 0 and '' are true. String joins use .. and there's no ++ or +=. Math.atan2(y, x) is math.atan(y, x).
 
@@ -76,7 +81,7 @@ Menus need no script. On a Button:
   Selected Border Width and Color: shows which button is selected.
 Direction goes to the nearest visible button, or to Nav Up, Down, Left, Right where set. A, Enter and Space confirm. Button.SetSelected(button) moves focus from Lua, for instance when a panel opens. Only Button takes part: CheckBox, Slider and the rest need their own handling.
 
-Simulated input with the input tool: {type:key,key:'W',action:'down'}, {type:gamepadButton,gamepad:0,button:0,action:'tap',frames:3}, {type:gamepadAxis,gamepad:0,axis:2,value:1}. Read button and axis numbers from Lua: return Gamepad.A, Gamepad.AxisLX. A gamepad button needs an explicit up, or use tap. Key names come from types keys.
+Simulated input with the input tool: {type:key,key:'W',action:'down'} (key names have spaces, such as Left Shift: types keys), {type:gamepadButton,gamepad:0,button:0,action:'tap',frames:3}, {type:gamepadAxis,gamepad:0,axis:2,value:1}. Read button and axis numbers from Lua: return Gamepad.A, Gamepad.AxisLX. A gamepad button needs an explicit up, or use tap. Key names come from types keys.
 
 Send {type:mouseExclusive,value:true} before play start, or the real mouse interferes. input release lets everything go.
 
@@ -90,7 +95,11 @@ Sound: 44.1 kHz. Other rates are resampled unless sampleRate is keep; convert fi
 Textures: power-of-two sides. Others are resized unless nonPowerOfTwo is pad. Keep big panoramas to 2048 wide.
 The result lists anything changed in fixups. If pendingDialogs is above 0, the import stalled on an editor dialog.
 
+Folders first: assets mkdir path. An import into a missing folder is refused.
+
 Models: assets import scene true, sceneName, directory, enableCollision false for scenery, shareAssets true with sharedFolder (one name) to reuse materials and textures across a kit. Colours and alpha from glTF arrive on the material. Meshes are named SM_<scene>_<mesh>, and a scene SC_<scene>. Imported nodes have Collision on: turn it off unless you need it.
+
+Rigged models: a scene import makes them static. assets import combine true, name SK_<name>, directory gives one SkeletalMesh with all the file's meshes and clips. Put it on a SkeletalMesh3D, Skeletal Mesh property, and PlayAnimation(name, 0, loop, 1, 1).
 
 A glb can carry a node offset, so a pivot may not be at the mesh's centre.
 
@@ -116,6 +125,8 @@ Driving test: send mouseExclusive, play start, then loop: read state, decide, se
 Menu test: every screen, by gamepad alone. After each press read Button.GetSelected():GetName(). Check the default on opening, D-pad and stick, that a held stick moves once, that the press opening a screen doesn't press its first button, B, then keyboard, then mouse. Do one whole loop with no mouse: menu, game, results, next, menu.
 
 Screenshots: view game. Move the camera to fixed spots for before and after, and restore it. view game is the preview at the project's window size.
+
+Stuck test: walk every wall, corner and doorway by input and read position over time. Give every wait in a test a hard timeout, and fail when nothing changes.
 
 Log: view log with minSeverity 2 after every run. Zero Lua errors is part of passing.
 
