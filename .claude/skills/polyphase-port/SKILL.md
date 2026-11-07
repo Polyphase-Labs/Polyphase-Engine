@@ -180,9 +180,10 @@ files into the package afterwards.
 | `node create` positions are world | Same reason: use the properties for anything under a parent |
 | Names are global to `FindNode` | Give a repeated child a unique name, set its properties, then rename it last with `Name` |
 | A skinned model comes in static | Import with `combine`, not `scene` |
-| `GetLoadedSceneName` is empty in the first scene | Put the name in a script field |
+| `GetLoadedSceneName` is empty in the first scene | The root node's name gives it: `SC_Level1_Root` |
 | Lua numbers are 32-bit | `LUA_32BITS`: a source's double maths loses precision. Strict "touching isn't overlapping" tests need a tolerance |
 | A character that seems stuck | Check it's not your test bot first, then run the source's algorithm in Node on the same colliders: the stop may be in the original |
+| Start order isn't tree order | It can differ on the first play after launch. Shared setup runs once per scene from every script's Start, keyed on the root node's id. Test in a freshly launched editor too |
 | Sound must be 44.1 kHz wav | Convert first. No mp3 or ogg import |
 | Font weights and italics are separate assets | Import each. There's no synthetic bold or italic |
 | Font atlas is one size, 96 at most | Text above its size blurs. Set `fontSize` on import |

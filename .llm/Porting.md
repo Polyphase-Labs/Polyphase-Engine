@@ -167,7 +167,7 @@ middle, 8 bottom right, 16 fill.
 | `setProp`, `getProp` | The node's setter, such as `cam:SetFieldOfView` |
 | `destroy(e)`, `spawn(...)` | Prefer pooling: park nodes and reuse them |
 | `loadScene(name)` | `world:LoadScene('SC_Name')`. It lands next frame |
-| `currentScene()` | `world:GetLoadedSceneName()`, but it's empty for the scene `play start` began in. Give the scene its own name in a script field |
+| `currentScene()` | `world:GetLoadedSceneName()`, but it's empty for the scene `play start` began in. The root node's name gives it: `SC_Level1_Root` |
 | `isKeyDown(k)`, `wasKeyPressed(k)` | `Input.IsKeyDown(Key.W)`, `Input.IsKeyPressed(Key.F)` |
 | `gamepadButton(b)` | `Input.IsGamepadDown(Gamepad.A)`, `Input.IsGamepadPressed(Gamepad.A)` |
 | `gamepadAxis(a)`, `axis(...)` | `Input.GetGamepadAxis(Gamepad.AxisLX)` |
@@ -183,6 +183,7 @@ middle, 8 bottom right, 16 fill.
 | `shake(strength)` | Offset the camera in Lua |
 | `emit`, `on` | Call functions directly, or signals |
 | `onUpdate(dt)` | `function Name:Tick(dt)` |
+| `start()` | `function Name:Start()`, on the script's first Tick. Order isn't guaranteed, and can differ on the first play after a launch. Don't count on another script's Start: share setup through a function that runs once per scene, keyed on `root:GetNodeId()` |
 
 ## JavaScript to Lua
 

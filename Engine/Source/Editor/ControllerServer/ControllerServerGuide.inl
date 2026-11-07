@@ -41,8 +41,8 @@ A script is a global table named after its file, attached with node_properties s
 
 Write with scripts write; it refuses code that doesn't compile. Other files load with Script.Load('Name').
 
-A script's Start runs on its first Tick, in tree order, so a node that sets up shared state goes first in the scene.
-world:GetLoadedSceneName() is empty for the scene play started in.
+Start order isn't guaranteed, and it can differ on the first play after launch, so a script mustn't count on another's Start having run: have each call a shared setup that does its work once per scene, keyed on root:GetNodeId(). Test with a freshly launched editor, not only a warm one.
+world:GetLoadedSceneName() is empty for the scene play started in; the root node's name, SC_Level1_Root, gives it.
 
 Common calls: world:FindNode('Name'), node:FindChild('Name'), node:SetPosition(Vec(x, y, z)), node:SetRotation(Vec(x, y, z)) in degrees, node:SetVisible(on), cam:LookAt(point), world:LoadScene('SC_Name'), LoadAsset('name'), Audio.PlaySound2D(asset, volume, pitch, start, loop), Audio.StopAllSounds(), particle:EnableEmission(on), particle:Reset().
 
