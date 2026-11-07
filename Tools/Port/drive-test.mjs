@@ -17,19 +17,18 @@
 //
 // `seen` is the set of controls held so far, so check can demand all of them. follow-line.mjs has a centreline
 // follower for racing games. Exit code 0 only if check passed with an empty error log.
+//
+// As a library: driveTest({ rules, usePad, shot, args, client, onEvent }) takes the rules as an object and returns
+// { passed, timedOut, note, controls, errors }. A failed run is a result, not a thrown error.
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { call, lua, sleep, stopPlay } from './pmcp.mjs'
+import { createClient, sleep } from './pmcp.mjs'
+import { isMain, printEvent, reporter, runCli, takeArg, takeFlag } from './common.mjs'
 
-const raw = process.argv.slice(2)
-const split = raw.indexOf('--')
-const args = split < 0 ? raw : raw.slice(0, split), extra = split < 0 ? [] : raw.slice(split + 1)
-const take = (f) => { const i = args.indexOf(f); return i < 0 ? undefined : args.splice(i, 2)[1] }
-const shot = take('--shot')
-const usePad = args.includes('--pad') && !!args.splice(args.indexOf('--pad'), 1)
-if (args.length !== 1) { console.log('usage: drive-test.mjs <rules.mjs> [--pad] [--shot f.png] [-- rule args]'); process.exit(1) }
-const rules = await import(pathToFileURL(resolve(args[0])).href)
-await rules.setup?.(extra)
+export async function driveTest({ rules, usePad = false, shot, args = [], client = createClient(), onEvent }) {
+const { call, lua, stopPlay } = client
+const report = reporter(onEvent, 'drive-test')
+await rules.setup?.(args)
 
 const padCodes = {}
 if (usePad) {
@@ -77,7 +76,21 @@ if (shot) await call('view', { action: 'game', width: 1280 }, { img: shot })
 await call('input', { action: 'release' })
 await call('play', { action: 'stop' }); await sleep(600)
 const errors = ((await call('view', { action: 'log', since: seq, minSeverity: 2, limit: 30 })).entries ?? [])
-console.log('controls seen', [...seen].join(' '), '| errors', errors.length)
-for (const e of errors.slice(0, 5)) console.log(' ', e.message.slice(0, 160))
-console.log(verdict.passed && errors.length === 0 ? 'PASS' : `FAIL ${verdict.done ? '' : '(timed out)'}`, verdict.note ?? '')
-process.exitCode = verdict.passed && errors.length === 0 ? 0 : 1
+const passed = !!verdict.passed && errors.length === 0
+report('done', { message: `controls seen ${[...seen].join(' ')} | errors ${errors.length}\n${passed ? 'PASS' : `FAIL ${verdict.done ? '' : '(timed out)'}`} ${verdict.note ?? ''}` })
+return { passed, timedOut: !verdict.done, note: verdict.note ?? '', controls: [...seen], errors: errors.map((e) => e.message) }
+}
+
+if (isMain(import.meta.url)) {
+  await runCli(async () => {
+    const raw = process.argv.slice(2)
+    const split = raw.indexOf('--')
+    const args = split < 0 ? raw : raw.slice(0, split), extra = split < 0 ? [] : raw.slice(split + 1)
+    const shot = takeArg(args, '--shot'), port = takeArg(args, '--port'), usePad = takeFlag(args, '--pad')
+    if (args.length !== 1) { console.log('usage: drive-test.mjs <rules.mjs> [--pad] [--shot f.png] [--port n] [-- rule args]'); process.exitCode = 1; return }
+    const rules = await import(pathToFileURL(resolve(args[0])).href)
+    const r = await driveTest({ rules, usePad, shot, args: extra, client: createClient(port ? { port: Number(port) } : {}), onEvent: printEvent })
+    for (const e of r.errors.slice(0, 5)) console.log(' ', e.slice(0, 160))
+    process.exitCode = r.passed ? 0 : 1
+  })
+}

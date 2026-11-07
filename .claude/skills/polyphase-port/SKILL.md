@@ -12,6 +12,13 @@ skill and `.llm/ControlServer.md`.
 
 With no repo to hand, call the MCP `guide` tool: topics `porting`, `scripts`, `ui`, `input`, `assets`, `testing`.
 
+A port goes in its Kitlig project, at `<kitlig project>/dev/<slug>`, with the slug of the source in `web/<slug>`, which
+stays read only. `portTarget` in `Tools/Port/common.mjs` gives the paths. Kitlig is the intended front end: it will
+launch the editor with `-mcp`, connect as an MCP client, and offer Port to Polyphase and Send to Polyphase. So any tool
+you add or change in `Tools/Port` stays an importable function with JSON in and out and a thin CLI on top, with no
+dependence on Claude, this repo's location or a shell, paths and the port passed in, progress through `onEvent`, and
+failures as `PortError`. See "Using these from an app" in `Tools/Port/README.md`.
+
 ## Rules for the whole job
 
 - Keep a script for every step, so the game rebuilds from an empty project. Hand edits over MCP vanish the
@@ -26,11 +33,11 @@ With no repo to hand, call the MCP `guide` tool: topics `porting`, `scripts`, `u
 Launch the editor, with `-project` if the project exists:
 
 ```bash
-Polyphase.exe -mcp 7932 -project "C:/Games/MyGame/MyGame.octp"
+Polyphase.exe -mcp 7932 -project "C:/Work/MyKitligProject/dev/my-game/my-game.octp"
 ```
 
 ```bash
-node Tools/Port/pmcp.mjs project '{"action":"new","path":"C:/Games/MyGame","scene":"SC_Start"}'
+node Tools/Port/pmcp.mjs project '{"action":"new","path":"C:/Work/MyKitligProject/dev/my-game","scene":"SC_Start"}'
 node Tools/Port/pmcp.mjs project '{"action":"set_settings","windowWidth":1920,"windowHeight":1080}'
 ```
 
@@ -47,6 +54,8 @@ node Tools/Port/prep-assets.mjs textures src/sky --out out/sky --max 2048
 node Tools/Port/prep-assets.mjs fonts  src/fonts --out out/fonts
 ```
 
+Make the folders first with `assets mkdir`: an import into a folder that isn't there is refused.
+
 Import models as scenes, with collision off unless the game uses it, and share materials across a kit:
 
 ```json
@@ -55,6 +64,13 @@ Import models as scenes, with collision off unless the game uses it, and share m
 ```
 
 That gives `SC_car` and `SM_car_<mesh>`. Check the result's `fixups` and `pendingDialogs`.
+
+Rigged models are different: a scene import makes them static. Use `combine` for one `SkeletalMesh` with every mesh and
+clip in the file. Check a `.glb` for `skins` and `animations` before choosing:
+
+```json
+{ "action": "import", "path": "C:/src/hero.glb", "combine": true, "name": "SK_hero", "directory": "Models/Chars" }
+```
 
 ## 3. Scripts
 
@@ -157,6 +173,11 @@ files into the package afterwards.
 | Widgets don't draw while editing | `play start` before `view game` |
 | A border grows outward and a Button's scissor crops it | Use `Selected Border`, which handles this, rather than `Border Width` on a Button |
 | Non-power-of-two textures | Resized by default. Convert first, or pass `nonPowerOfTwo` |
+| `node create` with `parent` keeps the world transform | A child under a placed parent lands at the origin. Set `Position`, `Rotation` and `Scale` properties after, which are local |
+| `node create` positions are world | Same reason: use the properties for anything under a parent |
+| Names are global to `FindNode` | Give a repeated child a unique name, set its properties, then rename it last with `Name` |
+| A skinned model comes in static | Import with `combine`, not `scene` |
+| `GetLoadedSceneName` is empty in the first scene | Put the name in a script field |
 | Sound must be 44.1 kHz wav | Convert first. No mp3 or ogg import |
 | Font weights and italics are separate assets | Import each. There's no synthetic bold or italic |
 | Font atlas is one size, 96 at most | Text above its size blurs. Set `fontSize` on import |

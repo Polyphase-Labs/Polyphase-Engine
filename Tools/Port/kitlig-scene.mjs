@@ -18,23 +18,21 @@
 //   Script fields          kept as a report row: the script needs porting first
 // What it leaves to you, listed by --report: UIOverlay, AudioSource, ParticleSystem, Spline, OrbitCamera and
 // the rest, because those become widgets, Lua or assets rather than one node each.
+//
+// As a library: sceneRequests({ scene, parent, meshScene, staticPrefix, kitOffset, assets }) takes the parsed scene JSON
+// and returns { requests, unmapped }. assets is the assets list result, needed for non-uniform models. applyScene
+// does the same against an editor client and returns { requests, unmapped, errors }.
 import { readFileSync, writeFileSync } from 'node:fs'
-import { P, C, hex, call, batch } from './pmcp.mjs'
-
-const args = process.argv.slice(2)
-const take = (flag, fallback) => { const i = args.indexOf(flag); return i < 0 ? fallback : args.splice(i, 2)[1] }
-const flag = (f) => { const i = args.indexOf(f); if (i < 0) return false; args.splice(i, 1); return true }
-const out = take('--out'), parent = take('--parent'), meshScene = take('--mesh-scene', 'SC_{name}'), meshPrefix = take('--static-prefix', 'SM_{name}_')
-const kitOffset = (take('--kit-offset', '0,0,0')).split(',').map(Number)
-const apply = flag('--apply'), report = flag('--report')
-if (args.length !== 1) { console.log('usage: kitlig-scene.mjs <scene.json> [--out f] [--apply] [--parent n] [--report]'); process.exit(1) }
-const scene = JSON.parse(readFileSync(args[0], 'utf8'))
+import { P, C, hex, createClient } from './pmcp.mjs'
+import { ERRORS, PortError, isMain, runCli, takeArg, takeFlag } from './common.mjs'
 
 const PRIMITIVES = { box: ['SM_Cube', 0.5], cone: ['SM_Cone', 0.5], cylinder: ['SM_Cylinder', 0.5], sphere: ['SM_Sphere', 0.5], plane: ['SM_Plane', 0.5] }
 const r4 = (v) => v.map((x) => +x.toFixed(4))
+
+export function sceneRequests({ scene, parent, meshScene = 'SC_{name}', staticPrefix: meshPrefix = 'SM_{name}_', kitOffset = [0, 0, 0], assets = [] }) {
+if (!scene?.entities) throw new PortError(ERRORS.BAD_INPUT, 'sceneRequests needs a parsed Kitlig Play scene')
 const reqs = [], unmapped = {}
 const skip = (type, id) => { (unmapped[type] ??= []).push(id) }
-const assets = apply ? (await call('assets', { action: 'list' })).assets : []
 const meshesOf = (name) => assets.filter((a) => a.type === 'StaticMesh' && a.name.startsWith(meshPrefix.replace('{name}', name))).map((a) => a.name).sort()
 const node = (e, parentName) => {
   const t = e.transform ?? {}, p = r4(t.position ?? [0, 0, 0]), r = r4(t.rotation ?? [0, 0, 0]), s = r4(t.scale ?? [1, 1, 1])
@@ -70,7 +68,7 @@ const node = (e, parentName) => {
     const k = light.props.kind
     if (k === 'hemisphere' || k === 'ambient') skip('Light ' + k + ': use the scene asset Ambient Light Color', name)
     else {
-      reqs.push(C({ ...base, type: k === 'directional' ? 'DirectionalLight' : 'PointLight3D' }), P(name, 'Color', hex(light.props.color ?? '#ffffff')), P(name, 'Intensity', light.props.intensity ?? 1))
+      reqs.push(C({ ...base, type: k === 'directional' ? 'DirectionalLight3D' : 'PointLight3D' }), P(name, 'Color', hex(light.props.color ?? '#ffffff')), P(name, 'Intensity', light.props.intensity ?? 1))
       if (light.props.distance) reqs.push(P(name, 'Radius', light.props.distance))
       if (light.props.castShadow !== undefined) reqs.push(P(name, 'Cast Shadows', light.props.castShadow))
       made = true
@@ -95,11 +93,28 @@ const visit = (e) => {
 }
 ents.forEach(visit)
 
-if (out) writeFileSync(out, JSON.stringify(reqs, null, 1))
-console.log(`${ents.length} entities, ${reqs.length} requests${out ? ` in ${out}` : ''}`)
-if (report) for (const [type, ids] of Object.entries(unmapped)) console.log(`  by hand: ${type} x${ids.length} (${ids.slice(0, 4).join(', ')}${ids.length > 4 ? ', ...' : ''})`)
-if (apply) {
-  const errors = await batch(reqs)
-  console.log('applied, errors:', errors)
-  process.exitCode = errors ? 1 : 0
+return { requests: reqs, unmapped }
+}
+
+export async function applyScene({ scene, client = createClient(), ...options }) {
+  const assets = (await client.call('assets', { action: 'list' })).assets
+  const r = sceneRequests({ scene, assets, ...options })
+  return { ...r, errors: await client.batch(r.requests) }
+}
+
+if (isMain(import.meta.url)) {
+  await runCli(async () => {
+    const args = process.argv.slice(2)
+    const out = takeArg(args, '--out'), parent = takeArg(args, '--parent'), meshScene = takeArg(args, '--mesh-scene', 'SC_{name}'), staticPrefix = takeArg(args, '--static-prefix', 'SM_{name}_')
+    const kitOffset = takeArg(args, '--kit-offset', '0,0,0').split(',').map(Number)
+    const apply = takeFlag(args, '--apply'), report = takeFlag(args, '--report')
+    if (args.length !== 1) { console.log('usage: kitlig-scene.mjs <scene.json> [--out f] [--apply] [--parent n] [--report]'); process.exitCode = 1; return }
+    const scene = JSON.parse(readFileSync(args[0], 'utf8'))
+    const options = { scene, parent, meshScene, staticPrefix, kitOffset }
+    const r = apply ? await applyScene(options) : sceneRequests(options)
+    if (out) writeFileSync(out, JSON.stringify(r.requests, null, 1))
+    console.log(`${scene.entities.length} entities, ${r.requests.length} requests${out ? ` in ${out}` : ''}`)
+    if (report) for (const [type, ids] of Object.entries(r.unmapped)) console.log(`  by hand: ${type} x${ids.length} (${ids.slice(0, 4).join(', ')}${ids.length > 4 ? ', ...' : ''})`)
+    if (apply) { console.log('applied, errors:', r.errors); process.exitCode = r.errors ? 1 : 0 }
+  })
 }

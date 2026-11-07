@@ -5,10 +5,24 @@ procedure and the list of traps are in `.claude/skills/polyphase-port/SKILL.md`.
 A short version of this is compiled into the editor, as the MCP `guide` tool
 (`Engine/Source/Editor/ControllerServer/ControllerServerGuide.inl`). Keep the two in step.
 
+## Where a port goes, and how an app drives one
+
+A port lives inside its Kitlig project: source in `web/<slug>`, read only, and the Polyphase project in `dev/<slug>`,
+same slug. `project new` names the project from the folder, so the file is `dev/<slug>/<slug>.octp`. `portTarget` in
+`Tools/Port/common.mjs` computes these paths.
+
+Kitlig is the intended front end. It launches `Polyphase.exe -mcp <port>`, connects as an MCP client, and offers
+Port to Polyphase and Send to Polyphase. Nothing in Kitlig knows about this yet. Until it does, keep the connection
+open: `Tools/Port` stays usable as a library, with JSON in and out, no dependence on Claude, this repo's location or a
+shell, paths and the port passed in, progress as `onEvent` events, and failures as `PortError`. See
+`Tools/Port/README.md`.
+
 ## Files
 
 | File | Purpose |
 |---|---|
+| `Tools/Port/index.mjs` | Every tool as a library, for a host app |
+| `Tools/Port/common.mjs` | `PortError`, events, `portTarget` |
 | `Tools/Port/pmcp.mjs` | MCP client and CLI, plain fetch |
 | `Tools/Port/prep-assets.mjs` | Audio to 44.1 kHz wav, power-of-two textures, `.woff2` to `.ttf` |
 | `Tools/Port/ribbon.mjs` | Bends kit meshes along a centreline into a seamless `.glb` |
@@ -19,9 +33,13 @@ A short version of this is compiled into the editor, as the MCP `guide` tool
 
 ## Coordinates
 
-Y is up, and a node's forward is +Z in the same sense as three.js, so positions and yaw copy across unchanged.
-Rotation is in degrees. `Node3D:SetRotation` applies Z, then Y, then X. three.js Euler XYZ is Rx*Ry*Rz, so
-yaw-only rotation matches, and anything on more than one axis needs `SetRotationQuat(Vec(x, y, z, w))`.
+Y is up and handedness matches three.js, so positions and yaw copy across unchanged. Rotation is in degrees.
+`Node3D:SetRotation` is Rz*Ry*Rx: X is applied first. three.js Euler XYZ is Rx*Ry*Rz, Z first, so yaw-only rotation
+matches, and anything on more than one axis needs `SetRotationQuat(Vec(x, y, z, w))`.
+
+A `Camera3D` looks along -Z, as does a light. An engine whose objects face +Z needs the camera turned 180 about Y inside
+a parent that keeps the source's transform: then child viewmodels and offsets copy across unchanged. Kitlig Play's
+Camera works this way. A Kitlig directional light points at its local -Y, not along its forward axis.
 
 ## Scene and entities
 
@@ -30,9 +48,10 @@ yaw-only rotation matches, and anything on more than one axis needs `SetRotation
 | Scene JSON | Scene asset, built by a script of `batch` requests |
 | Entity with `parentId` | Node with `parent` |
 | Empty entity | `Node3D` |
+| Entity with `parentId`, transform | `node create` takes world `position`, `rotation`, `scale`, and attaching keeps the world transform. A child of a placed parent lands at the world origin unless you set its `Position`, `Rotation`, `Scale` properties, which are local |
 | `enabled: false` | `SetVisible(false)`, or park it out of sight |
 | Tags | `Tags` property |
-| `settings.background`, `settings.sky` | `Skybox` node with a material; see Materials |
+| `settings.background`, `settings.sky` | `Skybox3D` node with a material; see Materials |
 | `settings.ambientColor` | Scene asset `Set Ambient Light Color`, `Ambient Light Color` |
 | `settings.fog` | Scene asset `Set Fog`, `Fog Enabled`, `Fog Color`, `Fog Near`, `Fog Far` |
 
@@ -42,10 +61,12 @@ yaw-only rotation matches, and anything on more than one axis needs `SetRotation
 |---|---|
 | `MeshRenderer` primitive `box`, `cone`, `cylinder`, `sphere` | `StaticMesh3D` with `SM_Cube`, `SM_Cone`, `SM_Cylinder`, `SM_Sphere`. These are 2 units wide, so halve a unit scale |
 | `MeshRenderer` model, uniform scale, few | Linked scene: `node create` with `scene` |
+| `MeshRenderer` model with a skeleton | `SkeletalMesh3D` with an asset from `assets import` with `combine: true`. A scene import makes static meshes of it. `PlayAnimation(name, slot, loop, speed, weight)` takes the clip names from the file |
+| `MeshRenderer.color` on a mesh | No per-node colour on `StaticMesh3D`: a material each, or swap with `SetMaterialOverride` |
 | `MeshRenderer` model, uniform scale, many | `InstancedMesh3D` per mesh |
 | `MeshRenderer` model, non-uniform scale | One leaf `StaticMesh3D` per mesh, plus the kit's node offset, scaled |
 | `MeshRenderer.castShadow` | `Cast Shadows` |
-| `Light` directional | `DirectionalLight`. Fit `Intensity` to a screenshot |
+| `Light` directional | `DirectionalLight3D`. Fit `Intensity` to a screenshot |
 | `Light` point | `PointLight3D`: `Color`, `Intensity`, `Radius`, `Cast Shadows` |
 | `Light` hemisphere | Ambient light on the scene asset |
 | `Camera` | `Camera3D`: `Field Of View`, `Near Plane`, `Far Plane`, `Main Camera` |
@@ -55,7 +76,7 @@ yaw-only rotation matches, and anything on more than one axis needs `SetRotation
 | `Script` | Lua script on a node: `node_properties set` name `Script`, then `script_set` for fields |
 | `UIOverlay` | Widgets under the Canvas. See UI |
 | `Spline` plus repeated pieces | `ribbon.mjs`, or Lua data tables |
-| `Collider`, `RigidBody` | `Collision`, and `Physics` only for a dynamic body |
+| `Collider`, `RigidBody` | `Collision`, and `Physics` only for a dynamic body. Or, for the source's exact feel, port its physics to Lua: Kitlig Play's is axis-aligned boxes, a few hundred lines. Dump static colliders into a generated Lua table |
 | `Trigger` | `Overlaps` with Lua `OnBeginOverlap`, or a distance check in Lua |
 
 ## Materials
@@ -67,9 +88,9 @@ yaw-only rotation matches, and anything on more than one axis needs `SetRotation
 | `transparent`, `opacity` | `Blend Mode` 2, `Opacity`. Additive is `Blend Mode` 3 |
 | `emissive` | `Emission` |
 | `metalness`, `roughness` | No equivalent: use `Specular` and `Shininess` |
-| Panorama sky | Unlit material with `Texture 0`, `Sort Priority` -1000, `Disable Depth Test` true, `Cull Mode` 2, on the `Skybox` node. Scale it past the far objects, and move it with the camera |
+| Panorama sky | Unlit material with `Texture 0`, `Sort Priority` -1000, `Disable Depth Test` true, `Cull Mode` 2, on a `Skybox3D` node, `Material Override`. It arrives at scale 500, so set the camera's `Far Plane` past that, and move it with the camera. Set `UV Scale 0` to `[-1, 1]`: a three.js panorama comes out mirrored otherwise |
 | Cubemap sky | Rebuild it as a panorama first. A skybox is one texture on a sphere |
-| Fragment shader | No custom shaders from MCP. Bake a texture, then animate from Lua: `material:SetUvOffset`, `material:SetColor` |
+| Fragment shader | No custom shaders from MCP. Bake a texture, then animate from Lua: `material:SetUvOffset`, `material:SetColor`. A periodic shader bakes to a frame atlas, and a radial one can stay still and turn its quad |
 
 ## Particles
 
@@ -81,8 +102,8 @@ Create a `ParticleSystem` asset and set properties with `asset_properties`:
 | `maxParticles` | `Max Particles` |
 | `lifetime` | `Lifetime Min`, `Lifetime Max` |
 | `speed`, `direction`, `spread` | `Velocity Min`, `Velocity Max` as a box around the direction. `Radial Velocity` for an outward burst |
+| `startSize`, `endSize` | `Size Min`, `Size Max` as `[w, h]`. `Scale Start`, `Scale End` are `[x, y]` too |
 | `gravity` | `Acceleration` |
-| `startSize`, `endSize` | `Size Min`, `Size Max`, `Scale End` as a ratio |
 | `startColor`, `endColor`, opacity | `Color Start`, `Color End` |
 | `additive` | Material with `Blend Mode` 3 |
 
@@ -145,7 +166,7 @@ middle, 8 bottom right, 16 fill.
 | `setProp`, `getProp` | The node's setter, such as `cam:SetFieldOfView` |
 | `destroy(e)`, `spawn(...)` | Prefer pooling: park nodes and reuse them |
 | `loadScene(name)` | `world:LoadScene('SC_Name')`. It lands next frame |
-| `currentScene()` | `world:GetLoadedSceneName()` |
+| `currentScene()` | `world:GetLoadedSceneName()`, but it's empty for the scene `play start` began in. Give the scene its own name in a script field |
 | `isKeyDown(k)`, `wasKeyPressed(k)` | `Input.IsKeyDown(Key.W)`, `Input.IsKeyPressed(Key.F)` |
 | `gamepadButton(b)` | `Input.IsGamepadDown(Gamepad.A)`, `Input.IsGamepadPressed(Gamepad.A)` |
 | `gamepadAxis(a)`, `axis(...)` | `Input.GetGamepadAxis(Gamepad.AxisLX)` |

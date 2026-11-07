@@ -16,19 +16,20 @@
 //   {"shot":"menu"}       a screenshot, with --shots
 //   "why" on any step labels its line.
 // Exit code 0 only if every check passed and the log has no errors. Real mouse input is shut out throughout.
+//
+// As a library: navTest({ plan, baseDir, shots, client, onEvent }) returns { passed, failed, checks: [{ ok, what, got }] }.
 import { readFileSync, mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { call, lua, sleep, stopPlay } from './pmcp.mjs'
+import { createClient, sleep } from './pmcp.mjs'
+import { isMain, reporter, runCli, takeArg } from './common.mjs'
 
-const args = process.argv.slice(2)
-const take = (f) => { const i = args.indexOf(f); return i < 0 ? undefined : args.splice(i, 2)[1] }
-const shots = take('--shots')
-if (args.length !== 1) { console.log('usage: nav-test.mjs <steps.json> [--shots folder]'); process.exit(1) }
-const plan = JSON.parse(readFileSync(args[0], 'utf8'))
+export async function navTest({ plan, baseDir = '.', shots, client = createClient(), onEvent }) {
+const { call, lua, stopPlay } = client
+const report = reporter(onEvent, 'nav-test')
 if (shots) mkdirSync(shots, { recursive: true })
 
-let fails = 0, passes = 0
-const ok = (cond, what, got = '') => { if (cond) passes++; else fails++; console.log(cond ? 'PASS' : 'FAIL', what, got) }
+const checks = []
+const ok = (cond, what, got = '') => { checks.push({ ok: !!cond, what, got: String(got) }); report('check', { ok: !!cond, what, got: String(got), message: `${cond ? 'PASS' : 'FAIL'} ${what} ${got}` }) }
 const send = (events) => call('input', { action: 'send', events })
 const selected = async () => (await lua('local b = Button.GetSelected(); return b and b:GetName() or "none"')).results[0]
 const running = async () => (await call('scene', { action: 'info' })).scene
@@ -71,7 +72,7 @@ for (const s of plan.steps) {
     for (let i = 0; i < 50 && (got = await running()) !== s.scene; i++) await sleep(200)
     ok(got === s.scene, label, got)
   } else if (s.lua) {
-    const code = s.lua.startsWith('@') ? readFileSync(join(dirname(resolve(args[0])), s.lua.slice(1)), 'utf8') : s.lua
+    const code = s.lua.startsWith('@') ? readFileSync(join(baseDir, s.lua.slice(1)), 'utf8') : s.lua
     const r = (await lua(code)).results ?? []
     if (s.equals !== undefined) ok(String(r[0]) === String(s.equals), label, r[0])
   } else if (s.wait) {
@@ -85,5 +86,17 @@ await call('play', { action: 'stop' }); await sleep(600)
 await call('input', { action: 'release' })
 const errors = (await call('view', { action: 'log', minSeverity: 2, limit: 30 })).entries ?? []
 ok(errors.length === 0, 'no errors in the log', errors.slice(0, 3).map((e) => e.message.slice(0, 120)).join(' | '))
-console.log(fails ? `${fails} FAILED of ${fails + passes}` : `ALL ${passes} PASSED`)
-process.exitCode = fails ? 1 : 0
+const failed = checks.filter((c) => !c.ok).length
+report('done', { message: failed ? `${failed} FAILED of ${checks.length}` : `ALL ${checks.length} PASSED` })
+return { passed: checks.length - failed, failed, checks }
+}
+
+if (isMain(import.meta.url)) {
+  await runCli(async () => {
+    const args = process.argv.slice(2)
+    const shots = takeArg(args, '--shots'), port = takeArg(args, '--port')
+    if (args.length !== 1) { console.log('usage: nav-test.mjs <steps.json> [--shots folder] [--port n]'); process.exitCode = 1; return }
+    const r = await navTest({ plan: JSON.parse(readFileSync(args[0], 'utf8')), baseDir: dirname(resolve(args[0])), shots, client: createClient(port ? { port: Number(port) } : {}), onEvent: (e) => { if (e.message) console.log(e.message) } })
+    process.exitCode = r.failed ? 1 : 0
+  })
+}

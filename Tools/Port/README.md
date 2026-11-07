@@ -3,10 +3,56 @@
 Scripts for bringing a game into Polyphase over the editor's MCP server. The procedure is in
 `.claude/skills/polyphase-port/SKILL.md`, and the mapping tables in `.llm/Porting.md`.
 
-They need Node 18 or later and no packages. `prep-assets.mjs` also needs `ffmpeg` and `ffprobe` on PATH for
-audio and textures, and Python with `fonttools` and `brotli` only for a `.woff2` that has no `.woff` beside it.
+They need Node 18 or later and no packages. `prep-assets.mjs` also needs `ffmpeg` and `ffprobe`, and Python with
+`fonttools` and `brotli` only for a `.woff2` that has no `.woff` beside it. On PATH by default, or passed in.
 
-Tools that talk to the editor need it running with `-mcp 7932`. Set `PMCP_PORT` for another port.
+Tools that talk to the editor need it running with `-mcp 7932`. Set `PMCP_PORT` or `--port` for another port.
+
+## Where a port goes
+
+A port lives inside its Kitlig project: the source game in `web/<slug>`, the Polyphase project beside it in
+`dev/<slug>`, with the same slug. `project new` takes the project's name from the folder, so that gives
+`dev/<slug>/<slug>.octp`.
+
+```js
+import { portTarget } from './index.mjs'
+const { source, project, octp } = portTarget('C:/Work/MyKitligProject', 'dungeon-blaster')
+await editor.call('project', { action: 'new', path: project, scene: 'SC_Menu' })
+```
+
+`web/` stays read only. A game with no Kitlig project can go anywhere, but keep the slug-named folder.
+
+## Using these from an app
+
+Kitlig is the intended front end: it launches `Polyphase.exe -mcp <port>`, connects as an MCP client, and offers
+**Port to Polyphase** on a game and **Send to Polyphase** on assets. So every tool here is a library first and a CLI
+second, and has to stay that way:
+
+- One options object in, plain JSON out. `index.mjs` exports them all.
+- Nothing depends on Claude, this repo's location, the working directory or a shell. Paths, the MCP port and the
+  programs to run are passed in. Child processes run with `execFile`, never through a shell.
+- Progress goes to `onEvent`, one object per event: `{ tool, type, ...data }`, with `type` one of `start`, `progress`
+  (`done`, `total`), `log` (`level`), `check` (`ok`, `what`, `got`) and `done`. `message` is a line fit to show.
+- Failures throw `PortError`, whose `toJSON()` is `{ code, message, details }`. `ERRORS` lists the codes: `no-editor`,
+  `tool-error`, `rpc-error`, `missing-program`, `bad-input`, `test-failed`. A test that fails is a result, not a throw.
+
+```js
+import { createClient, prepAssets, portTarget, PortError } from './index.mjs'
+const editor = createClient({ port: 7932, onEvent: (e) => sendToUi(e) })
+await editor.waitForEditor()
+const audio = prepAssets({ kind: 'audio', inputs: ['web/game/assets/sfx'], out: 'tmp/audio', prefix: 'sfx_', programs: { ffmpeg: bundledFfmpeg, ffprobe: bundledFfprobe }, onEvent })
+```
+
+| Function | Takes | Returns |
+|---|---|---|
+| `createClient` | `port`, `host`, `onEvent` | `{ call, lua, batch, listTools, waitForEditor, stopPlay }` |
+| `portTarget` | Kitlig project folder, slug | `{ source, project, octp }` |
+| `prepAssets` | `kind`, `inputs`, `out`, `prefix`, `max`, `programs`, `onEvent` | `{ files, failed }` |
+| `buildRibbon` | `config`, `baseDir`, `out`, `onEvent` | `{ out, length, groups }` |
+| `fontMap` | `files`, `fontsource` | the plan, one entry per font asset |
+| `sceneRequests`, `applyScene` | `scene`, `parent`, `meshScene`, `staticPrefix`, `kitOffset`, `client` | `{ requests, unmapped, errors }` |
+| `driveTest` | `rules`, `usePad`, `shot`, `args`, `client`, `onEvent` | `{ passed, timedOut, controls, errors }` |
+| `navTest` | `plan`, `baseDir`, `shots`, `client`, `onEvent` | `{ passed, failed, checks }` |
 
 | Tool | Generic? |
 |---|---|
@@ -17,6 +63,7 @@ Tools that talk to the editor need it running with `-mcp 7932`. Set `PMCP_PORT` 
 | `drive-test.mjs`, `follow-line.mjs` | Yes. You write a small rules module |
 | `nav-test.mjs` | Yes, for any game using `Button` |
 | `kitlig-scene.mjs` | No: Kitlig Play only. Copy it as the shape for another engine's front end |
+| `common.mjs`, `index.mjs` | Shared errors, events and `portTarget`; the library entry point |
 
 ## pmcp.mjs
 
@@ -135,5 +182,5 @@ Steps: `pad` (up, down, left, right, a, b), `stick` with `hold` or `wobble`, `ke
 
 ## Worked example
 
-`KartCrashCircuit-Polyphase/Tools` in the test project is a whole port using these: `rebuild.mjs` makes the game
+`dev/kart-crash-circuit/Tools` in the test project is a whole port using these: `rebuild.mjs` makes the game
 in an empty project, `drive-rules.mjs` and `nav-steps.json` are its tests.

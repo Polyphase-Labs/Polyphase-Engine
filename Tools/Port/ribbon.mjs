@@ -23,16 +23,18 @@
 //     ]                               // its x runs along the wall, z across it. Pitch rounds to fit the length
 //   }
 // Mesh and material names come from the kit, as Road_<material> and Wall_<material>.
+//
+// As a library: buildRibbon({ config, baseDir, out, onEvent }) takes the config as an object, with paths relative to
+// baseDir, and returns { out, length, points, tightestRadius, groups: [{ name, verts, tris }] }.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+import { ERRORS, PortError, isMain, printEvent, reporter, runCli, takeArg } from './common.mjs'
 
-const args = process.argv.slice(2)
-const take = (flag) => { const i = args.indexOf(flag); return i < 0 ? undefined : args.splice(i, 2)[1] }
-const out = take('--out')
-if (args.length !== 1 || !out) { console.log('usage: ribbon.mjs <config.json> --out <file.glb>'); process.exit(1) }
-const configPath = resolve(args[0])
-const cfg = JSON.parse(readFileSync(configPath, 'utf8'))
-const rel = (p) => resolve(dirname(configPath), p)
+export function buildRibbon({ config: cfg, baseDir = '.', out, onEvent }) {
+const report = reporter(onEvent, 'ribbon')
+if (!cfg || !out) throw new PortError(ERRORS.BAD_INPUT, 'buildRibbon needs config and out')
+const rel = (p) => resolve(baseDir, p)
+const made = []
 
 function loadKit(path) {
   const b = readFileSync(rel(path))
@@ -147,7 +149,7 @@ for (let i = 0; i + 3 <= segs; i++) {
   const a = tans[i], b = tans[i + 3], ang = Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1])))
   if (ang > 1e-4) minR = Math.min(minR, (arc[i + 3] - arc[i]) / ang)
 }
-if (minR < reach + 1) { console.error(`A bend of radius ${minR.toFixed(1)} folds a ribbon reaching ${reach} from the line`); process.exit(1) }
+if (minR < reach + 1) throw new PortError(ERRORS.BAD_INPUT, `A bend of radius ${minR.toFixed(1)} folds a ribbon reaching ${reach} from the line`, { radius: minR, reach })
 
 // Weld, and write one glTF mesh and material per group.
 const gltf = { asset: { version: '2.0', generator: 'Polyphase ribbon.mjs' }, scene: 0, scenes: [{ nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [{ byteLength: 0 }] }
@@ -180,7 +182,8 @@ for (const g of groups.values()) {
   gltf.meshes.push({ name: g.name, primitives: [{ attributes: { POSITION: a, NORMAL: a + 1, TEXCOORD_0: a + 2 }, indices: a + 3, material: gltf.materials.length - 1 }] })
   gltf.nodes.push({ name: g.name, mesh: gltf.meshes.length - 1 })
   gltf.scenes[0].nodes.push(gltf.nodes.length - 1)
-  console.log(g.name, 'verts', count, 'tris', idx.length / 3, count > 65535 ? '(over the 65535 console limit)' : '')
+  made.push({ name: g.name, verts: count, tris: idx.length / 3 })
+  report('progress', { message: `${g.name} verts ${count} tris ${idx.length / 3}${count > 65535 ? ' (over the 65535 console limit)' : ''}` })
 }
 const bin = Buffer.concat(chunks)
 gltf.buffers[0].byteLength = bin.length
@@ -190,4 +193,16 @@ const header = Buffer.alloc(12); header.writeUInt32LE(0x46546c67, 0); header.wri
 const chunk = (len, type) => { const c = Buffer.alloc(8); c.writeUInt32LE(len, 0); c.writeUInt32LE(type, 4); return c }
 mkdirSync(dirname(resolve(out)), { recursive: true })
 writeFileSync(out, Buffer.concat([header, chunk(json.length, 0x4e4f534a), json, chunk(bin.length, 0x004e4942), bin]))
-console.log('wrote', out, 'length', L.toFixed(1), 'points', N, 'tightest radius', minR.toFixed(1))
+report('done', { message: `wrote ${out} length ${L.toFixed(1)} points ${N} tightest radius ${minR.toFixed(1)}` })
+return { out, length: L, points: N, tightestRadius: minR, groups: made }
+}
+
+if (isMain(import.meta.url)) {
+  await runCli(async () => {
+    const args = process.argv.slice(2)
+    const out = takeArg(args, '--out')
+    if (args.length !== 1 || !out) { console.log('usage: ribbon.mjs <config.json> --out <file.glb>'); process.exitCode = 1; return }
+    const configPath = resolve(args[0])
+    buildRibbon({ config: JSON.parse(readFileSync(configPath, 'utf8')), baseDir: dirname(configPath), out, onEvent: printEvent })
+  })
+}

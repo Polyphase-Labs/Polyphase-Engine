@@ -6,14 +6,11 @@
 // font-weight, font-style and the font shorthand, with inheritance only through the rule's own selector,
 // so a face used by nothing but a child rule still shows. With --fontsource it finds each face's .woff.
 // System fonts can't ship with a game: those are flagged, with an open face suggested in their place.
+//
+// As a library: fontMap({ files, fontsource }) returns the plan: [{ asset, family, weight, style, selectors, ship, source }].
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { extname, join } from 'node:path'
-
-const args = process.argv.slice(2)
-const take = (flag) => { const i = args.indexOf(flag); return i < 0 ? undefined : args.splice(i, 2)[1] }
-const fontsource = take('--fontsource')
-const asJson = args.includes('--json') && args.splice(args.indexOf('--json'), 1)
-if (args.length === 0) { console.log('usage: font-map.mjs <css, html or scene json>... [--fontsource dir] [--json]'); process.exit(1) }
+import { ERRORS, PortError, isMain, runCli, takeArg, takeFlag } from './common.mjs'
 
 const SYSTEM = {
   'segoe ui': 'roboto', 'system-ui': 'roboto', '-apple-system': 'roboto', 'sans-serif': 'roboto', arial: 'roboto', helvetica: 'roboto', 'helvetica neue': 'roboto',
@@ -36,15 +33,17 @@ function cssOf(path) {
   return [...text.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n')
 }
 
-const faces = new Map()
 const stacks = (s) => s.split(',').map((f) => f.trim().replace(/^["']|["']$/g, '')).filter(Boolean)
+export function fontMap({ files, fontsource }) {
+if (!files?.length) throw new PortError(ERRORS.BAD_INPUT, 'fontMap needs files')
+const faces = new Map()
 function note(selector, family, weight, style) {
   const first = family[0] ?? '(inherited)'
   const key = `${first}|${weight}|${style}`
   if (!faces.has(key)) faces.set(key, { family: first, stack: family, weight, style, selectors: [] })
   if (!faces.get(key).selectors.includes(selector)) faces.get(key).selectors.push(selector)
 }
-for (const file of args) {
+for (const file of files) {
   const css = cssOf(file).replace(/\/\*[\s\S]*?\*\//g, '')
   // Rules can share a family through an ancestor; track the widest one seen so a bare weight has a family.
   let baseFamily = [], baseStyle = 'normal'
@@ -85,12 +84,24 @@ const plan = [...faces.values()].sort((a, b) => a.family.localeCompare(b.family)
   const assetName = `F_${title}${f.weight}${f.style === 'italic' ? 'Italic' : ''}`
   return { ...f, ship: system ? `Not shippable: use ${system} or a face you own` : 'Check its licence', asset: assetName, source: woffFor(pkg, f.weight, f.style) }
 })
-if (asJson) console.log(JSON.stringify(plan, null, 1))
-else {
-  for (const p of plan) {
-    console.log(`${p.asset}  <- ${p.family} ${p.weight} ${p.style}`)
-    console.log(`   ${p.ship}${p.source ? `\n   ${p.source}` : ''}`)
-    console.log(`   used by: ${p.selectors.slice(0, 6).join('  |  ')}${p.selectors.length > 6 ? ` and ${p.selectors.length - 6} more` : ''}`)
-  }
-  console.log(`${plan.length} font assets. Import each with assets import, fontSize up to 96, then set Font on the widgets.`)
+return plan
+}
+
+if (isMain(import.meta.url)) {
+  await runCli(async () => {
+    const args = process.argv.slice(2)
+    const fontsource = takeArg(args, '--fontsource')
+    const asJson = takeFlag(args, '--json')
+    if (args.length === 0) { console.log('usage: font-map.mjs <css, html or scene json>... [--fontsource dir] [--json]'); process.exitCode = 1; return }
+    const plan = fontMap({ files: args, fontsource })
+    if (asJson) console.log(JSON.stringify(plan, null, 1))
+    else {
+      for (const p of plan) {
+        console.log(`${p.asset}  <- ${p.family} ${p.weight} ${p.style}`)
+        console.log(`   ${p.ship}${p.source ? `\n   ${p.source}` : ''}`)
+        console.log(`   used by: ${p.selectors.slice(0, 6).join('  |  ')}${p.selectors.length > 6 ? ` and ${p.selectors.length - 6} more` : ''}`)
+      }
+      console.log(`${plan.length} font assets. Import each with assets import, fontSize up to 96, then set Font on the widgets.`)
+    }
+  })
 }
