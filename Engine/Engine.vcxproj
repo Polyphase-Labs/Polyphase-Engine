@@ -1560,6 +1560,7 @@
     <None Include="Source\Editor\ControllerServer\ControllerServerGameRoutes.inl" />
     <None Include="Source\Editor\ControllerServer\ControllerServerWorldRoutes.inl" />
     <None Include="Source\Editor\ControllerServer\ControllerServerMcp.inl" />
+    <None Include="Source\Editor\ControllerServer\ControllerServerGuide.inl" />
     <ClInclude Include="Source\Editor\ControllerServer\ControllerServerTypes.h" />
     <ClInclude Include="Source\Editor\ControllerServer\EditorScreenshot.h" />
     <ClInclude Include="Source\Editor\Preferences\Network\NetworkModule.h" />

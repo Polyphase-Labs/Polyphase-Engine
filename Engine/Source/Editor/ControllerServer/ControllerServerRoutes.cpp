@@ -560,6 +560,7 @@ static void LogRequest(ControllerServer* server, const char* method, const char*
 
 #include "ControllerServerGameRoutes.inl"
 #include "ControllerServerWorldRoutes.inl"
+#include "ControllerServerGuide.inl"
 #include "ControllerServerMcp.inl"
 
 void RegisterRoutes(void* appPtr, ControllerServer* server)
@@ -568,6 +569,7 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
 
     RegisterGameRoutes(app, server);
     RegisterWorldRoutes(app, server);
+    RegisterGuideRoutes(app, server);
     RegisterMcpRoutes(app, server);
 
     // ------------------------------------------------------------------

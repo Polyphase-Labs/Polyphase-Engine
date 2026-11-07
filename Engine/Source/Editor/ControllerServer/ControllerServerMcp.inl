@@ -100,6 +100,10 @@ static const std::vector<McpTool>& GetMcpTools()
           R"("platform":{"type":"string"},"target":{"type":"string"},"embedded":{"type":"boolean"})",
           { { "start", "POST", "/api/build" }, { "status", "GET", "/api/build/status" } } },
 
+        { "guide", "How to work in Polyphase, as short notes. topic: porting (start here), scripts, ui, input, assets, testing. Works with no project open.",
+          R"("topic":{"type":"string","enum":["porting","scripts","ui","input","assets","testing"]})",
+          { { "read", "GET", "/api/guide" } } },
+
         { "occlusion", "Occlusion culling data for the open scene. bake, clear, status.",
           "",
           { { "bake", "POST", "/api/occlusion/bake" }, { "clear", "POST", "/api/occlusion/clear" }, { "status", "GET", "/api/occlusion/status" } } },
@@ -108,7 +112,8 @@ static const std::vector<McpTool>& GetMcpTools()
 }
 
 static const char* kMcpInstructions =
-    "Drives the Polyphase editor. Open a project first with the project tool. "
+    "Drives the Polyphase editor. Read the guide tool first: topic porting to bring a game in, then scripts, ui, input, assets, testing. "
+    "Open a project with the project tool. "
     "Build scenes with node, set inspector values with node_properties, write Lua with scripts, "
     "then test: play start, input send, node get or lua eval, view game. "
     "Check the log with view log after play. Save with scene save and assets save; nothing saves itself.";
@@ -300,6 +305,11 @@ static std::string CallMcpTool(ControllerApp& app, const crow::json::rvalue& par
     auto parsed = crow::json::load(res.body);
     const bool isObject = parsed && parsed.t() == crow::json::type::Object;
     const bool failed = res.code >= 400 || (isObject && parsed.has("error"));
+
+    if (!failed && toolName == "guide" && isObject && parsed.has("text"))
+    {
+        return McpToolText(parsed["text"].s(), false);
+    }
 
     if (!failed && isObject && parsed.has("data") && parsed.has("format"))
     {

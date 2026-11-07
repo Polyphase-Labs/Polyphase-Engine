@@ -55,11 +55,11 @@ Singleton: `NetworkModule::Get()`. Registered as root module in `PreferencesMana
 
 ## MCP
 
-`POST /mcp` is a stateless Streamable HTTP MCP server on the same port, off by default. Turn it on with Preferences > Network > MCP Server, or launch with `-mcp [port]`, which also starts the controller. `ControllerServerMcp.inl` holds the tools: each action is a table row pointing at a REST route, so add a route, then add a row. Tools group routes by subject to keep the list short. REST stays as the layer underneath, and addon routes keep working.
+`POST /mcp` is a stateless Streamable HTTP MCP server on the same port, off by default. Turn it on with Preferences > Network > MCP Server, or launch with `-mcp [port]`, which also starts the controller. `ControllerServerMcp.inl` holds the tools: each action is a table row pointing at a REST route, so add a route, then add a row. Tools group routes by subject to keep the list short. REST stays as the layer underneath, and addon routes keep working. The `guide` tool (`ControllerServerGuide.inl`, route `GET /api/guide?topic=`) returns short how-to notes compiled into the editor, for agents with no repo to read: `porting`, `scripts`, `ui`, `input`, `assets`, `testing`. It works from the startup screen.
 
 ## Request Guard
 
-`ControllerRequestGuard` (`ControllerServerApp.h`) runs before every route, addon routes included. It answers 403 to anything with an `Origin` header, because a web page can POST to localhost without a preflight and the server can run Lua. On loopback it also checks `Host`, which stops DNS rebinding. With no project open, only `/api/project*`, `/api/types*`, `/api/log`, `/api/preferences` and `/api/screenshot/editor` work.
+`ControllerRequestGuard` (`ControllerServerApp.h`) runs before every route, addon routes included. It answers 403 to anything with an `Origin` header, because a web page can POST to localhost without a preflight and the server can run Lua. On loopback it also checks `Host`, which stops DNS rebinding. With no project open, only `/mcp`, `/api/guide`, `/api/project*`, `/api/types*`, `/api/log`, `/api/preferences` and `/api/screenshot/editor` work.
 
 ## Simulated Input Timing
 
