@@ -141,3 +141,18 @@ Uses `std::unordered_map<string, size_t>` keyed by `"Category/Name"` for O(1) lo
 3. Add serialization strings in `TriggerModeToString/StringToTriggerMode`
 4. Add to `TriggerModeNames[]` array in `PlayerInputEditor.cpp`
 5. Add to Lua string parsing in `PlayerInput_Lua::RegisterAction()`
+
+## Menu Focus (Button)
+
+`Button` handles gamepad and keyboard menus itself, so a screen needs no script for them.
+
+- **Default Focus**: a visible one is selected when nothing is, so a screen opens ready to use. Hidden buttons don't count. With none set, the first direction pressed lands on the top left button.
+- **Moving**: D-pad, left stick and arrow keys, on any gamepad. `Nav Up/Down/Left/Right` win where set; otherwise it's the nearest visible button that way. One push moves once: there's no repeat, and the stick buttons have hysteresis (press at 0.5, release at 0.35).
+- **Confirm**: A, Enter or Space. **Cancel Button**: B or Escape activates a visible one.
+- **Grace**: confirm and cancel wait 0.25 s after a button activates or a screen auto-selects, so a press that opened a screen, or one landing as it opens, doesn't act on it.
+- **Selected Border Width/Color**: draws a ring on the selected button, and turns off its scissor while shown.
+- **Mouse**: moving or clicking selects. A cursor at rest doesn't take the selection back. Hidden buttons take no input.
+
+`Button.SetSelected(button)` moves focus from Lua, for example onto a panel's first button. CheckBox, Slider and the other widgets aren't part of this yet.
+
+A widget's colour alpha carries to its children, so put buttons beside a see-through backdrop rather than inside it.

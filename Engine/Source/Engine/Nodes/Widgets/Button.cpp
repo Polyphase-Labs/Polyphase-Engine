@@ -9,6 +9,9 @@
 #include "ScriptUtils.h"
 #include "LuaBindings/Node_Lua.h"
 
+#include <algorithm>
+#include <cfloat>
+
 FORCE_LINK_DEF(Button);
 DEFINE_NODE(Button, Widget);
 
@@ -16,6 +19,30 @@ DEFINE_NODE(Button, Widget);
 // Will not become unhovered when mouse is off of it.
 WeakPtr<Button> Button::sSelectedButton;
 bool Button::sSelButtonChangedThisFrame = false;
+bool Button::sFocusUpdatedThisFrame = false;
+bool Button::sMouseMovedThisFrame = false;
+float Button::sConfirmAllowedAt = 0.0f;
+std::vector<Button*> Button::sButtons;
+
+// A press that opened a screen, or one still landing as it opens, isn't meant for that screen.
+static constexpr float kConfirmGraceSeconds = 0.25f;
+
+static float FocusClock()
+{
+    return GetEngineState()->mRealElapsedTime;
+}
+
+static bool AnyGamepadJustDown(GamepadButtonCode button)
+{
+    for (int32_t i = 0; i < INPUT_MAX_GAMEPADS; ++i)
+    {
+        if (IsGamepadButtonJustDown(button, i))
+        {
+            return true;
+        }
+    }
+    return false;
+}
 
 bool Button::sHandleMouseInput = true;
 bool Button::sHandleGamepadInput = true;
@@ -36,11 +63,13 @@ void Button::SetSelectedButton(Button* button)
         if (oldSel != nullptr)
         {
             oldSel->SetState(ButtonState::Normal);
+            oldSel->MarkDirty();
         }
 
         if (sSelectedButton)
         {
             sSelectedButton->SetState(ButtonState::Hovered);
+            sSelectedButton->MarkDirty();
         }
 
         sSelButtonChangedThisFrame = true;
@@ -50,6 +79,157 @@ void Button::SetSelectedButton(Button* button)
 void Button::StaticUpdate()
 {
     sSelButtonChangedThisFrame = false;
+    sFocusUpdatedThisFrame = false;
+
+    // A mouse left resting over a button mustn't fight the gamepad for the selection.
+    static int32_t sLastMouseX = -1;
+    static int32_t sLastMouseY = -1;
+    int32_t mouseX = 0;
+    int32_t mouseY = 0;
+    INP_GetMousePosition(mouseX, mouseY);
+    sMouseMovedThisFrame = sLastMouseX != -1 && (mouseX != sLastMouseX || mouseY != sLastMouseY);
+    sLastMouseX = mouseX;
+    sLastMouseY = mouseY;
+}
+
+bool Button::CanTakeFocus()
+{
+    return !IsDestroyed() && mState != ButtonState::Locked && IsVisible(true);
+}
+
+// Runs once a frame, from the first button to tick, so it only ever sees a game world.
+void Button::UpdateFocus()
+{
+    if (sFocusUpdatedThisFrame)
+    {
+        return;
+    }
+    sFocusUpdatedThisFrame = true;
+
+    Button* selected = sSelectedButton.Get();
+    if (selected != nullptr && (selected->GetWorld() != GetWorld() || !selected->CanTakeFocus()))
+    {
+        SetSelectedButton(nullptr);
+        selected = nullptr;
+    }
+
+    std::vector<Button*> candidates;
+    for (Button* button : sButtons)
+    {
+        if (button->GetWorld() == GetWorld() && button->CanTakeFocus())
+        {
+            candidates.push_back(button);
+        }
+    }
+
+    const bool padInput = sHandleGamepadInput;
+    const bool keyInput = sHandleKeyboardInput;
+
+    if (selected == nullptr)
+    {
+        Button* pick = nullptr;
+        for (Button* button : candidates)
+        {
+            if (button->mDefaultFocus)
+            {
+                pick = button;
+                break;
+            }
+        }
+
+        // No default: the first push of a direction lands on the top left button.
+        const bool navPressed =
+            (padInput && (AnyGamepadJustDown(GAMEPAD_UP) || AnyGamepadJustDown(GAMEPAD_DOWN) || AnyGamepadJustDown(GAMEPAD_LEFT) || AnyGamepadJustDown(GAMEPAD_RIGHT) ||
+                          AnyGamepadJustDown(GAMEPAD_L_UP) || AnyGamepadJustDown(GAMEPAD_L_DOWN) || AnyGamepadJustDown(GAMEPAD_L_LEFT) || AnyGamepadJustDown(GAMEPAD_L_RIGHT))) ||
+            (keyInput && (IsKeyJustDown(POLYPHASE_KEY_UP) || IsKeyJustDown(POLYPHASE_KEY_DOWN) || IsKeyJustDown(POLYPHASE_KEY_LEFT) || IsKeyJustDown(POLYPHASE_KEY_RIGHT)));
+        if (pick == nullptr && navPressed)
+        {
+            float best = FLT_MAX;
+            for (Button* button : candidates)
+            {
+                if (button->IsDirty())
+                {
+                    button->UpdateRect();
+                }
+                const Rect rect = button->GetRect();
+                const float score = rect.mY * 4.0f + rect.mX;
+                if (score < best)
+                {
+                    best = score;
+                    pick = button;
+                }
+            }
+        }
+
+        if (pick != nullptr)
+        {
+            SetSelectedButton(pick);
+            sConfirmAllowedAt = glm::max(sConfirmAllowedAt, FocusClock() + kConfirmGraceSeconds);
+        }
+    }
+
+    const bool cancelPressed = (padInput && AnyGamepadJustDown(GAMEPAD_B)) ||
+                               (keyInput && IsKeyJustDown(POLYPHASE_KEY_ESCAPE));
+    if (cancelPressed && FocusClock() >= sConfirmAllowedAt)
+    {
+        for (Button* button : candidates)
+        {
+            if (button->mCancelButton)
+            {
+                sConfirmAllowedAt = FocusClock() + kConfirmGraceSeconds;
+                button->Activate();
+                break;
+            }
+        }
+    }
+}
+
+// The nearest focusable button that way, favouring one straight ahead. Screen y runs down.
+Button* Button::FindNeighbor(glm::vec2 direction)
+{
+    auto center = [](Button* button)
+    {
+        if (button->IsDirty())
+        {
+            button->UpdateRect();
+        }
+        const Rect rect = button->GetRect();
+        return glm::vec2(rect.mX + rect.mWidth * 0.5f, rect.mY + rect.mHeight * 0.5f);
+    };
+
+    const glm::vec2 from = center(this);
+    Button* best = nullptr;
+    float bestScore = FLT_MAX;
+    for (Button* button : sButtons)
+    {
+        if (button == this || button->GetWorld() != GetWorld() || !button->CanTakeFocus())
+        {
+            continue;
+        }
+        const glm::vec2 delta = center(button) - from;
+        const float along = glm::dot(delta, direction);
+        const float across = fabsf(delta.x * direction.y - delta.y * direction.x);
+        if (along < 1.0f)
+        {
+            continue;
+        }
+        const float score = along + across * 2.0f;
+        if (score < bestScore)
+        {
+            bestScore = score;
+            best = button;
+        }
+    }
+    return best;
+}
+
+void Button::Navigate(WeakPtr<Button>& link, glm::vec2 direction)
+{
+    Button* target = link.IsValid() && link->CanTakeFocus() ? link.Get() : FindNeighbor(direction);
+    if (target != nullptr)
+    {
+        SetSelectedButton(target);
+    }
 }
 
 bool Button::HandlePropChange(Datum* datum, uint32_t index, const void* newValue)
@@ -85,6 +265,8 @@ void Button::Create()
     SetName("Button");
     mUseScissor = true;
 
+    sButtons.push_back(this);
+
     mQuad = CreateChild<Quad>("Quad");
     mText = CreateChild<Text>("Text");
 
@@ -106,6 +288,12 @@ void Button::Create()
 
     // Default dimensions
     SetDimensions(100, 30);
+}
+
+void Button::Destroy()
+{
+    sButtons.erase(std::remove(sButtons.begin(), sButtons.end(), this), sButtons.end());
+    Super::Destroy();
 }
 
 void Button::GatherProperties(std::vector<Property>& props)
@@ -140,6 +328,10 @@ void Button::GatherProperties(std::vector<Property>& props)
         props.push_back(Property(DatumType::Bool, "Auto Size Text", this, &mAutoSizeText, 1, HandlePropChange));
         props.push_back(Property(DatumType::Bool, "Right Click Press", this, &mRightClickPress, 1, HandlePropChange));
 
+        props.push_back(Property(DatumType::Bool, "Default Focus", this, &mDefaultFocus, 1, HandlePropChange));
+        props.push_back(Property(DatumType::Bool, "Cancel Button", this, &mCancelButton, 1, HandlePropChange));
+        props.push_back(Property(DatumType::Float, "Selected Border Width", this, &mSelectedBorderWidth, 1, HandlePropChange));
+        props.push_back(Property(DatumType::Color, "Selected Border Color", this, &mSelectedBorderColor, 1, HandlePropChange));
         props.push_back(Property(DatumType::Node, "Nav Up", this, &mNavUp));
         props.push_back(Property(DatumType::Node, "Nav Down", this, &mNavDown));
         props.push_back(Property(DatumType::Node, "Nav Left", this, &mNavLeft));
@@ -167,6 +359,13 @@ void Button::Tick(float deltaTime)
 {
     Super::Tick(deltaTime);
 
+    UpdateFocus();
+
+    if (IsDestroyed() || !IsVisible(true))
+    {
+        return;
+    }
+
     if (sHandleMouseInput &&
         mState != ButtonState::Locked &&
         ShouldHandleInput())
@@ -191,7 +390,8 @@ void Button::Tick(float deltaTime)
         }
 #endif
 
-        if (containsMouse)
+        // Resting under a parked cursor isn't hovering: gamepad and keys may have moved on.
+        if (containsMouse && (sMouseMovedThisFrame || mouseDown || mouseJustUp))
         {
             SetSelectedButton(this);
 
@@ -225,71 +425,37 @@ void Button::Tick(float deltaTime)
     if (sSelectedButton == this &&
         !sSelButtonChangedThisFrame)
     {
-        if (sHandleGamepadInput)
+        const bool padInput = sHandleGamepadInput;
+        const bool keyInput = sHandleKeyboardInput;
+
+        const bool confirm = (padInput && AnyGamepadJustDown(GAMEPAD_A)) ||
+                             (keyInput && (IsKeyJustDown(POLYPHASE_KEY_SPACE) || IsKeyJustDown(POLYPHASE_KEY_ENTER)));
+        if (confirm && FocusClock() >= sConfirmAllowedAt)
         {
-            // Allow activating the button with A button
-            if (IsGamepadButtonJustDown(GAMEPAD_A, 0))
+            sConfirmAllowedAt = FocusClock() + kConfirmGraceSeconds;
+            Activate();
+            if (IsDestroyed() || sSelectedButton != this)
             {
-                Activate();
-            }
-
-            // Allow hopping to different options based on up/down/left/right input
-            if (mNavUp.IsValid() &&
-                (IsGamepadButtonJustDown(GAMEPAD_L_UP, 0) || IsGamepadButtonJustDown(GAMEPAD_UP, 0)))
-            {
-                SetSelectedButton(mNavUp.Get());
-            }
-
-            if (mNavDown.IsValid() &&
-                (IsGamepadButtonJustDown(GAMEPAD_L_DOWN, 0) || IsGamepadButtonJustDown(GAMEPAD_DOWN, 0)))
-            {
-                SetSelectedButton(mNavDown.Get());
-            }
-
-            if (mNavLeft.IsValid() &&
-                (IsGamepadButtonJustDown(GAMEPAD_L_LEFT, 0) || IsGamepadButtonJustDown(GAMEPAD_LEFT, 0)))
-            {
-                SetSelectedButton(mNavLeft.Get());
-            }
-
-            if (mNavRight.IsValid() &&
-                (IsGamepadButtonJustDown(GAMEPAD_L_RIGHT, 0) || IsGamepadButtonJustDown(GAMEPAD_RIGHT, 0)))
-            {
-                SetSelectedButton(mNavRight.Get());
+                return;
             }
         }
 
-        if (sHandleKeyboardInput)
+        // Each push moves once: these are just-down, and the stick has hysteresis.
+        if ((padInput && (AnyGamepadJustDown(GAMEPAD_L_UP) || AnyGamepadJustDown(GAMEPAD_UP))) || (keyInput && IsKeyJustDown(POLYPHASE_KEY_UP)))
         {
-            if (IsKeyJustDown(POLYPHASE_KEY_SPACE) || IsKeyJustDown(POLYPHASE_KEY_ENTER))
-            {
-                Activate();
-            }
-
-            // Allow hopping to different options based on up/down/left/right input
-            if (mNavUp.IsValid() &&
-                IsKeyJustDown(POLYPHASE_KEY_UP))
-            {
-                SetSelectedButton(mNavUp.Get());
-            }
-
-            if (mNavDown.IsValid() &&
-                IsKeyJustDown(POLYPHASE_KEY_DOWN))
-            {
-                SetSelectedButton(mNavDown.Get());
-            }
-
-            if (mNavLeft.IsValid() &&
-                IsKeyJustDown(POLYPHASE_KEY_LEFT))
-            {
-                SetSelectedButton(mNavLeft.Get());
-            }
-
-            if (mNavRight.IsValid() &&
-                IsKeyJustDown(POLYPHASE_KEY_RIGHT))
-            {
-                SetSelectedButton(mNavRight.Get());
-            }
+            Navigate(mNavUp, glm::vec2(0.0f, -1.0f));
+        }
+        else if ((padInput && (AnyGamepadJustDown(GAMEPAD_L_DOWN) || AnyGamepadJustDown(GAMEPAD_DOWN))) || (keyInput && IsKeyJustDown(POLYPHASE_KEY_DOWN)))
+        {
+            Navigate(mNavDown, glm::vec2(0.0f, 1.0f));
+        }
+        else if ((padInput && (AnyGamepadJustDown(GAMEPAD_L_LEFT) || AnyGamepadJustDown(GAMEPAD_LEFT))) || (keyInput && IsKeyJustDown(POLYPHASE_KEY_LEFT)))
+        {
+            Navigate(mNavLeft, glm::vec2(-1.0f, 0.0f));
+        }
+        else if ((padInput && (AnyGamepadJustDown(GAMEPAD_L_RIGHT) || AnyGamepadJustDown(GAMEPAD_RIGHT))) || (keyInput && IsKeyJustDown(POLYPHASE_KEY_RIGHT)))
+        {
+            Navigate(mNavRight, glm::vec2(1.0f, 0.0f));
         }
     }
 }
@@ -350,6 +516,26 @@ void Button::UpdateAppearance()
     if (mUseTextStateColor)
     {
         mText->SetColor(stateColor);
+    }
+
+    const bool showBorder = IsSelected() && mSelectedBorderWidth > 0.0f;
+    if (showBorder && !mSelectedBorderOn)
+    {
+        mRestBorderWidth = mQuad->GetBorderWidth();
+        mRestBorderColor = mQuad->GetBorderColor();
+        mQuad->SetBorderWidth(mSelectedBorderWidth);
+        mQuad->SetBorderColor(mSelectedBorderColor);
+        // A border grows outward, so the button's own scissor would crop it.
+        mRestScissor = mUseScissor;
+        mUseScissor = false;
+        mSelectedBorderOn = true;
+    }
+    else if (!showBorder && mSelectedBorderOn)
+    {
+        mQuad->SetBorderWidth(mRestBorderWidth);
+        mQuad->SetBorderColor(mRestBorderColor);
+        mUseScissor = mRestScissor;
+        mSelectedBorderOn = false;
     }
 
     if (mAutoSizeText)

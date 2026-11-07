@@ -24,6 +24,7 @@ public:
     DECLARE_NODE(Button, Widget);
 
     virtual void Create() override;
+    virtual void Destroy() override;
     virtual void GatherProperties(std::vector<Property>& props) override;
     virtual void Tick(float deltaTime) override;
     virtual void PreRender() override;
@@ -98,6 +99,11 @@ protected:
 
     static bool HandlePropChange(Datum* datum, uint32_t index, const void* newValue);
 
+    bool CanTakeFocus();
+    void UpdateFocus();
+    Button* FindNeighbor(glm::vec2 direction);
+    void Navigate(WeakPtr<Button>& link, glm::vec2 direction);
+
     TextureRef mNormalTexture;
     TextureRef mHoveredTexture;
     TextureRef mPressedTexture;
@@ -107,6 +113,18 @@ protected:
     glm::vec4 mHoveredColor = { 0.6f, 0.6f, 0.6f, 1.0f };
     glm::vec4 mPressedColor = { 0.4, 0.4f, 0.4f, 1.0f };
     glm::vec4 mLockedColor = { 0.2f, 0.2f, 0.2f, 1.0f };
+
+    // Focus for gamepad and keyboard. A visible Default Focus button is selected when nothing
+    // is, so a screen opens ready to use. A Cancel Button answers B and Escape. A selected
+    // button with a Selected Border Width shows it around its quad.
+    bool mDefaultFocus = false;
+    bool mCancelButton = false;
+    float mSelectedBorderWidth = 0.0f;
+    glm::vec4 mSelectedBorderColor = { 1.0f, 1.0f, 1.0f, 1.0f };
+    bool mSelectedBorderOn = false;
+    bool mRestScissor = true;
+    float mRestBorderWidth = 0.0f;
+    glm::vec4 mRestBorderColor = { 0.0f, 0.0f, 0.0f, 1.0f };
 
     ButtonState mState = ButtonState::Normal;
 
@@ -129,6 +147,10 @@ protected:
 
     static WeakPtr<Button> sSelectedButton;
     static bool sSelButtonChangedThisFrame;
+    static bool sFocusUpdatedThisFrame;
+    static bool sMouseMovedThisFrame;
+    static float sConfirmAllowedAt;
+    static std::vector<Button*> sButtons;
 
     static bool sHandleMouseInput;
     static bool sHandleGamepadInput;
