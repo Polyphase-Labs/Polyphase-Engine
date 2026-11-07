@@ -58,16 +58,22 @@ void InputPostUpdate()
 {
     InputState& input = GetEngineState()->mInput;
 
-    // Update axes as buttons
+    // Update axes as buttons. Pressing takes more travel than holding, so a stick
+    // resting near the threshold reads as one push rather than a burst of them.
+    auto stickButton = [](GamepadState& pad, int32_t button, float value)
+    {
+        pad.mButtons[button] = value > (pad.mButtons[button] ? 0.35f : 0.5f);
+    };
     for (int32_t i = 0; i < INPUT_MAX_GAMEPADS; ++i)
     {
-        input.mGamepads[i].mButtons[GAMEPAD_L_LEFT] = input.mGamepads[i].mAxes[GAMEPAD_AXIS_LTHUMB_X] < -0.5f;
-        input.mGamepads[i].mButtons[GAMEPAD_L_RIGHT] = input.mGamepads[i].mAxes[GAMEPAD_AXIS_LTHUMB_X] > 0.5f;
-        input.mGamepads[i].mButtons[GAMEPAD_L_DOWN] = input.mGamepads[i].mAxes[GAMEPAD_AXIS_LTHUMB_Y] < -0.5f;
-        input.mGamepads[i].mButtons[GAMEPAD_L_UP] = input.mGamepads[i].mAxes[GAMEPAD_AXIS_LTHUMB_Y] > 0.5f;
-        input.mGamepads[i].mButtons[GAMEPAD_R_LEFT] = input.mGamepads[i].mAxes[GAMEPAD_AXIS_RTHUMB_X] < -0.5f;
-        input.mGamepads[i].mButtons[GAMEPAD_R_RIGHT] = input.mGamepads[i].mAxes[GAMEPAD_AXIS_RTHUMB_X] > 0.5f;
-        input.mGamepads[i].mButtons[GAMEPAD_R_DOWN] = input.mGamepads[i].mAxes[GAMEPAD_AXIS_RTHUMB_Y] < -0.5f;
-        input.mGamepads[i].mButtons[GAMEPAD_R_UP] = input.mGamepads[i].mAxes[GAMEPAD_AXIS_RTHUMB_Y] > 0.5f;
+        GamepadState& pad = input.mGamepads[i];
+        stickButton(pad, GAMEPAD_L_LEFT, -pad.mAxes[GAMEPAD_AXIS_LTHUMB_X]);
+        stickButton(pad, GAMEPAD_L_RIGHT, pad.mAxes[GAMEPAD_AXIS_LTHUMB_X]);
+        stickButton(pad, GAMEPAD_L_DOWN, -pad.mAxes[GAMEPAD_AXIS_LTHUMB_Y]);
+        stickButton(pad, GAMEPAD_L_UP, pad.mAxes[GAMEPAD_AXIS_LTHUMB_Y]);
+        stickButton(pad, GAMEPAD_R_LEFT, -pad.mAxes[GAMEPAD_AXIS_RTHUMB_X]);
+        stickButton(pad, GAMEPAD_R_RIGHT, pad.mAxes[GAMEPAD_AXIS_RTHUMB_X]);
+        stickButton(pad, GAMEPAD_R_DOWN, -pad.mAxes[GAMEPAD_AXIS_RTHUMB_Y]);
+        stickButton(pad, GAMEPAD_R_UP, pad.mAxes[GAMEPAD_AXIS_RTHUMB_Y]);
     }
 }
