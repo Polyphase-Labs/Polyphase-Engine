@@ -528,13 +528,15 @@ static void RegisterGameRoutes(ControllerApp& app, ControllerServer* server)
             {
                 return ErrorJson("Node not found: " + nodeName).dump();
             }
-            Node* parent = node->GetParent();
+            // A copy of the root goes under the root: it's the only other place in the scene.
+            Node* parent = node->GetParent() != nullptr ? node->GetParent() : node;
+            ControllerActionGroup undoStep("Duplicate Node");
             Node* copy = ActionManager::Get()->EXE_SpawnNode(node);
             if (copy == nullptr)
             {
                 return ErrorJson("Could not duplicate: " + nodeName).dump();
             }
-            if (copy->GetParent() == nullptr && parent != nullptr)
+            if (copy->GetParent() == nullptr)
             {
                 ActionManager::Get()->EXE_AttachNode(copy, parent, -1, -1);
             }

@@ -6195,9 +6195,8 @@ Node* ActionManager::EXE_SpawnNode(Scene* srcScene)
     ActionSpawnNodes* action = new ActionSpawnNodes(srcScenes);
     ActionManager::Get()->ExecuteAction(action);
 
-    OCT_ASSERT(action->GetNodes().size() == 1);
-    Node* retNode = action->GetNodes()[0].Get();
-    return retNode;
+    // An empty scene has nothing to place.
+    return action->GetNodes().empty() ? nullptr : action->GetNodes()[0].Get();
 }
 
 Node* ActionManager::EXE_SpawnNode(Node* srcNode)
@@ -12208,8 +12207,10 @@ void ActionSpawnNodes::Execute()
                 if (scene != nullptr)
                 {
                     NodePtr newNode = scene->Instantiate();
-                    OCT_ASSERT(newNode);
-                    mNodes.push_back(newNode);
+                    if (newNode != nullptr)
+                    {
+                        mNodes.push_back(newNode);
+                    }
                 }
                 else
                 {
@@ -12244,9 +12245,8 @@ void ActionSpawnNodes::Execute()
             {
                 mNodes[i]->Attach(mParents[i].Get());
             }
-            else
+            else if (mWasRoot[i])
             {
-                // This must have been the root node?
                 OCT_ASSERT(mNodes.size() == 1);
                 OCT_ASSERT(GetWorld(0)->GetRootNode() == nullptr);
                 GetWorld(0)->SetRootNode(mNodes[i].Get());
@@ -12266,6 +12266,7 @@ void ActionSpawnNodes::Reverse()
         {
             Node* parent = mNodes[i]->GetParent();
             mParents.push_back(ResolvePtr(parent));
+            mWasRoot.push_back(mNodes[i] == GetWorld(0)->GetRootNode());
         }
     }
 
@@ -12275,12 +12276,13 @@ void ActionSpawnNodes::Reverse()
         {
             mNodes[i]->Detach();
         }
-        else
+        else if (mWasRoot[i])
         {
             OCT_ASSERT(mNodes.size() == 1);
-            OCT_ASSERT(mNodes[i] == GetWorld(0)->GetRootNode());
             GetWorld(0)->SetRootNode(nullptr);
         }
+        // Otherwise it's already detached: whoever attached it did so with an ActionAttachNode
+        // of their own, as the controller routes do, and undo has reversed that first.
 
         ActionManager::Get()->ExileNode(mNodes[i]);
     }
@@ -12294,7 +12296,7 @@ ActionDeleteNodes::ActionDeleteNodes(const std::vector<Node*>& nodes)
     mNodes.resize(trimmedNodes.size());
     for (uint32_t i = 0; i < mNodes.size(); ++i)
     {
-        mNodes[i] = ResolvePtr(nodes[i]);
+        mNodes[i] = ResolvePtr(trimmedNodes[i]);
     }
 
     for (uint32_t i = 0; i < mNodes.size(); ++i)

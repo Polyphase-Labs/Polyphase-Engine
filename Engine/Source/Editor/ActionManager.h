@@ -784,6 +784,7 @@ protected:
 
     // Populated after first Reverse()
     std::vector<NodePtr> mParents;
+    std::vector<bool> mWasRoot;
 };
 
 class ActionDeleteNodes : public Action

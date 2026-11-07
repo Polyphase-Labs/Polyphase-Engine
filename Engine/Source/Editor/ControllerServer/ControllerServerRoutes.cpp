@@ -546,6 +546,13 @@ static Node* FindNodeByIdentifier(World* world, const std::string& identifier)
     return node;
 }
 
+// Groups the actions of one request into a single undo step, whichever way the route returns.
+struct ControllerActionGroup
+{
+    explicit ControllerActionGroup(const char* name) { ActionManager::Get()->BeginActionGroup(name); }
+    ~ControllerActionGroup() { ActionManager::Get()->EndActionGroup(); }
+};
+
 static void LogRequest(ControllerServer* server, const char* method, const char* path)
 {
     if (server && server->GetLogRequests())
@@ -1051,6 +1058,29 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
                 return ErrorJson("Missing 'type' or 'scene' field").dump();
             }
 
+            // Look up the parent first: a failed request mustn't leave a spawned node behind.
+            Node* parent = nullptr;
+            if (parsed.has("parent"))
+            {
+                std::string parentName = parsed["parent"].s();
+                parent = FindNodeByIdentifier(GetWorld(0), parentName);
+                if (parent == nullptr)
+                {
+                    // Report rather than silently leaving the node detached from
+                    // the scene tree -- an orphaned node isn't findable by later
+                    // calls, which surfaces confusingly as "Node not found" on the
+                    // next request against it.
+                    return ErrorJson("Parent node not found: " + parentName).dump();
+                }
+                if (parent->IsSceneLinkedChild())
+                {
+                    return ErrorJson("Can't add a child inside a linked scene: " + parentName).dump();
+                }
+            }
+
+            // One undo step for the whole request, not spawn, attach and each transform.
+            ControllerActionGroup undoStep("Create Node");
+
             Node* newNode = nullptr;
             if (parsed.has("scene"))
             {
@@ -1062,6 +1092,10 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
                     return ErrorJson("Scene not found: " + sceneName).dump();
                 }
                 newNode = ActionManager::Get()->EXE_SpawnNode(static_cast<Scene*>(sceneAsset));
+                if (newNode == nullptr)
+                {
+                    return ErrorJson("Scene is empty: " + sceneName).dump();
+                }
             }
             else
             {
@@ -1078,30 +1112,21 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
                 newNode->SetName(parsed["name"].s());
             }
 
-            if (parsed.has("parent"))
+            if (parent != nullptr)
             {
-                World* world = GetWorld(0);
-                std::string parentName = parsed["parent"].s();
-                Node* parent = FindNodeByIdentifier(world, parentName);
-                if (parent != nullptr)
-                {
-                    ActionManager::Get()->EXE_AttachNode(newNode, parent, -1, -1);
-                }
-                else
-                {
-                    // Report rather than silently leaving the node detached from
-                    // the scene tree -- an orphaned node isn't findable by later
-                    // calls, which surfaces confusingly as "Node not found" on the
-                    // next request against it.
-                    return ErrorJson("Parent node not found: " + parentName).dump();
-                }
+                ActionManager::Get()->EXE_AttachNode(newNode, parent, -1, -1);
             }
             else if (newNode->GetParent() == nullptr)
             {
                 // EXE_SpawnNode leaves the node detached, so with no parent it
                 // would never join the scene.
                 Node* root = GetWorld(0)->GetRootNode();
-                if (root != nullptr && root != newNode)
+                if (root == nullptr)
+                {
+                    // An empty scene: this is its root.
+                    GetWorld(0)->SetRootNode(newNode);
+                }
+                else if (root != newNode)
                 {
                     ActionManager::Get()->EXE_AttachNode(newNode, root, -1, -1);
                 }
