@@ -180,7 +180,9 @@ node nav-test.mjs nav-steps.json --shots out
 Steps: `pad` (up, down, left, right, a, b), `stick` with `hold` or `wobble`, `key`, `mouse`, `click`, `selected`,
 `visible` with `is`, `scene`, `lua` with `equals` (`@file.lua` runs a file beside the steps), `wait`, `shot`.
 
-## Worked example
+## Worked examples
 
-`dev/kart-crash-circuit/Tools` in the test project is a whole port using these: `rebuild.mjs` makes the game
-in an empty project, `drive-rules.mjs` and `nav-steps.json` are its tests.
+`dev/kart-crash-circuit/Tools` and `dev/dungeon-blaster/Tools` in the test project are whole ports using these. In the
+second, `rebuild.mjs` makes the game from an empty project, reading the source's scene JSON, `play-test.mjs` plays it
+to the win by keyboard or gamepad, `walk-test.mjs` is the stuck test, and `reference-physics.mjs` runs the original's
+collision in Node to compare with.
