@@ -182,6 +182,8 @@ Both screenshot endpoints share the same JSON shape: `{ "format": "png", "width"
 6. `Tick()` on main thread drains queue, executes lambdas, fulfills promises
 7. All engine API calls happen only on main thread
 
+Logging is safe on a Crow worker: `Console::WriteOutput` only records the line, and the console's child widgets change on the main thread in `Console::Tick`. Keep it that way. Anything that moves a node between parents off the main thread leaves a null in `mChildren` for an instant, because `std::vector` shifts `SharedPtr`s by move, and the renderer will walk straight into it.
+
 ## Native Addon Hooks
 
 Added to `EditorUIHooks.h`:

@@ -4,6 +4,7 @@
 #include "Engine.h"
 
 #include "AssetManager.h"
+#include "Log.h"
 
 FORCE_LINK_DEF(Console);
 DEFINE_NODE(ConsoleOutputText, Text);
@@ -29,12 +30,34 @@ void Console::Create()
 
 void Console::WriteOutput(const char* output, glm::vec4 color)
 {
-    // TODO: Do we need a separate mutex for Console vs the Log mutex?
-    // Or can these functions also lock the log mutex?
-    // Either way I think we need to be locking some mutex here. For instance if the main
-    // thread called SetNumOutputLines() but the async load thread is calling WriteOutput() via LogX()
+    // Anything that logs lands here, on its own thread: Crow workers, the async loader. The output
+    // lines are child widgets, and moving one shifts SharedPtrs through the canvas's child list, so
+    // the renderer can walk into an empty slot on the main thread. Only record the line here;
+    // ApplyPendingOutput() touches the widgets, from Tick. Taking the log mutex is what guards the
+    // list; it's recursive, and every LogX() already holds it.
     if (!IsShuttingDown() &&
         mNumOutputLines > 0)
+    {
+        LockLog();
+        mPendingOutput.push_back({ output, color });
+        while (mPendingOutput.size() > mNumOutputLines)
+        {
+            // Only the newest lines can show, and nothing drains this while the console is hidden.
+            mPendingOutput.pop_front();
+        }
+        UnlockLog();
+    }
+}
+
+void Console::ApplyPendingOutput()
+{
+    std::deque<PendingOutput> pending;
+
+    LockLog();
+    pending.swap(mPendingOutput);
+    UnlockLog();
+
+    for (const PendingOutput& line : pending)
     {
         uint32_t numChildren = mOutputCanvas->GetNumChildren();
         OCT_ASSERT(numChildren > 0);
@@ -43,8 +66,8 @@ void Console::WriteOutput(const char* output, glm::vec4 color)
 
         ConsoleOutputText* text = (ConsoleOutputText*)mOutputCanvas->GetChild(lastIndex);
         mOutputCanvas->RemoveChild(lastIndex);
-        text->SetText(output);
-        text->SetColor(color);
+        text->SetText(line.mText.c_str());
+        text->SetColor(line.mColor);
         text->SetVisible(true);
         text->mLifetime = mTextLifetime + mTextFadeTime;
         mOutputCanvas->AddChild(text, 0);
@@ -66,6 +89,8 @@ void Console::EditorTick(float deltaTime)
 
 void Console::TickCommon(float deltaTime)
 {
+    ApplyPendingOutput();
+
     if (IsDirty())
     {
         // Update the output Text lines

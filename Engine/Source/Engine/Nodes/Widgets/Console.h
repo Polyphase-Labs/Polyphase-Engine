@@ -3,6 +3,9 @@
 #include "Nodes/Widgets/Canvas.h"
 #include "Nodes/Widgets/Text.h"
 
+#include <deque>
+#include <string>
+
 class ConsoleOutputText : public Text
 {    
 public:
@@ -18,6 +21,7 @@ public:
 
     virtual void Create() override;
 
+    // Safe from any thread. The line shows on the next Tick.
     void WriteOutput(const char* output, glm::vec4 color = { 1, 1, 1, 1 });
 
     virtual void Tick(float deltaTime) override;
@@ -32,9 +36,17 @@ public:
 
 protected:
 
+    struct PendingOutput
+    {
+        std::string mText;
+        glm::vec4 mColor;
+    };
+
     void TickCommon(float deltaTime);
+    void ApplyPendingOutput();
 
     uint32_t mNumOutputLines = 0;
+    std::deque<PendingOutput> mPendingOutput;
 
     FontRef mFont;
     float mTextSize = 14.0f;
