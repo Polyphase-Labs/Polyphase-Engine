@@ -241,6 +241,39 @@ static std::string SharedEmbeddedTextureName(const aiScene* scene, const std::st
     return base + suffix;
 }
 
+// The same for a texture beside the model. Kits name their files alike, colormap.png in every
+// one, so the name can't be the identity either. A file that can't be read keeps its plain name,
+// and the import reports it the usual way.
+static std::string SharedExternalTextureName(const std::string& texturePath, const std::string& importDir)
+{
+    std::string base = EditorGetAssetNameFromPath(texturePath);
+    if (base.size() >= 2 && strncmp(base.c_str(), "T_", 2) == 0)
+    {
+        base = base.substr(2);
+    }
+
+    std::ifstream file(importDir + texturePath, std::ios::binary);
+    if (!file)
+    {
+        return base;
+    }
+
+    uint32_t hash = 2166136261u;
+    char buffer[4096];
+    while (file.read(buffer, sizeof(buffer)) || file.gcount() > 0)
+    {
+        const std::streamsize count = file.gcount();
+        for (std::streamsize i = 0; i < count; ++i)
+        {
+            hash = (hash ^ uint8_t(buffer[i])) * 16777619u;
+        }
+    }
+
+    char suffix[16];
+    snprintf(suffix, sizeof(suffix), "_%08x", hash);
+    return base + suffix;
+}
+
 // Resolve a single aiTextureType_DIFFUSE slot reference (embedded "*N" or external
 // path) to a registered Texture asset. Caches via textureMap so repeated GLB slots
 // share assets. Returns nullptr when import disabled or the lookup fails.
@@ -266,6 +299,10 @@ static Texture* ImportOrFetchMaterialTexture(
     {
         assetName = ctx.mShareAssets ? SharedEmbeddedTextureName(scene, texturePath)
                                      : "Texture" + texturePath.substr(1);
+    }
+    else if (ctx.mShareAssets)
+    {
+        assetName = SharedExternalTextureName(texturePath, ctx.mImportDir);
     }
     else
     {
@@ -383,9 +420,11 @@ static bool SharedMaterialMatches(const aiScene* scene, const aiMaterial* source
     aiString path;
     if (aiMaterial* m = const_cast<aiMaterial*>(source);
         m->GetTexture(aiTextureType::aiTextureType_DIFFUSE, 0, &path) == aiReturn_SUCCESS &&
-        path.length > 1 && path.data[0] == '*')
+        path.length > 1)
     {
-        const std::string wanted = std::string("T_") + ctx.mUserPrefix + SharedEmbeddedTextureName(scene, path.C_Str());
+        const std::string name = path.data[0] == '*' ? SharedEmbeddedTextureName(scene, path.C_Str())
+                                                     : SharedExternalTextureName(path.C_Str(), ctx.mImportDir);
+        const std::string wanted = std::string("T_") + ctx.mUserPrefix + name;
         Texture* texture = existing->GetTexture(0);
         if (texture == nullptr || texture->GetName() != wanted)
         {
