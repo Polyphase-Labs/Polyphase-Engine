@@ -196,6 +196,20 @@ struct RegisteredNodeMenuItem
 };
 
 /**
+ * @brief One menu item observed while probing a draw-callback Add Node
+ *        section (AddNodeMenuItems). Captured by the ImGui item-info hook so
+ *        the Add Node search can list and activate items the editor never
+ *        sees by name.
+ */
+struct CapturedNodeMenuItem
+{
+    unsigned int mImGuiId;
+    std::string mLabel;
+    std::string mCategory;
+    int32_t mCallbackIndex;
+};
+
+/**
  * @brief Registered create asset menu extension.
  */
 struct RegisteredCreateAssetItems
@@ -633,13 +647,19 @@ public:
     void DrawCustomNodeCategories(void* parentNode);
 
     /**
-     * @brief Draw every callback-style Add Node section (AddNodeMenuItems)
-     *        in one flat run, each under its category label. Used by the
-     *        Add Node search view, which cannot filter opaque draw callbacks
-     *        but must not hide them either.
+     * @brief Run every draw-callback Add Node section once inside an
+     *        invisible, input-less window and record the items it draws.
+     *        Items inside nested BeginMenu submenus are not expanded.
      */
-    void DrawNodeMenuDrawCallbacksFlat(void* parentNode);
-    bool HasNodeMenuDrawCallbacks() const { return !mNodeMenuItems.empty(); }
+    void CaptureNodeMenuDrawCallbackItems(std::vector<CapturedNodeMenuItem>& out, void* parentNode);
+
+    /**
+     * @brief Activate a captured item: re-runs its section the same way and
+     *        hands ImGui a synthetic activation for the item's id, so the
+     *        addon's own MenuItem branch executes.
+     */
+    void TriggerCapturedNodeMenuItem(const CapturedNodeMenuItem& item, void* parentNode);
+
     void DrawNodeMenuItemSingles(const std::string& category, void* parentNode, bool separatorBefore);
 
     const std::vector<RegisteredNodeMenuItem>& GetNodeMenuItemSingles() const { return mNodeMenuItemSingles; }
@@ -832,6 +852,10 @@ private:
     // Batch 2: Create/Spawn menu extensions
     std::vector<RegisteredNodeMenuItems> mNodeMenuItems;
     std::vector<RegisteredNodeMenuItem>  mNodeMenuItemSingles;
+
+    void RunNodeMenuDrawCallbacksHidden(void* parentNode, int32_t onlyCallbackIndex,
+                                        unsigned int activateId,
+                                        std::vector<CapturedNodeMenuItem>* capture);
     std::vector<RegisteredCreateAssetItems> mCreateAssetItems;
     std::vector<RegisteredCreateAssetItem>  mCreateAssetItemSingles;
     std::vector<RegisteredSpawnItems> mSpawnBasic3dItems;

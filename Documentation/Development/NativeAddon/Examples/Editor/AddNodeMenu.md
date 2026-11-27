@@ -9,9 +9,11 @@ There are two registration styles:
 | API | Style | Searchable |
 |-----|-------|------------|
 | `AddNodeMenuItem` (singular) | Declarative: category + item path + click callback | Yes |
-| `AddNodeMenuItems` (plural) | Draw callback: the addon runs its own ImGui code | No, listed unfiltered under "Addon items" while a search is active |
+| `AddNodeMenuItems` (plural) | Draw callback: the addon runs its own ImGui code | Yes, by probing: the editor runs the callback once when the menu opens and records every `MenuItem`/`Selectable` it draws. Items inside a nested `BeginMenu` are not reached. |
 
-The Add Node menu has a search box at the top. Prefer `AddNodeMenuItem` so your entries show up when the user types. Use the draw-callback form only when you need custom ImGui inside the menu (icons, toggles, dynamic sub-lists).
+The Add Node menu has a search box at the top. Both forms show up in search results. Prefer `AddNodeMenuItem` when you can: it is cheaper, works for nested paths, and does not depend on probing. Use the draw-callback form when you need custom ImGui inside the menu (icons, toggles, dynamic sub-lists).
+
+When a probed item is picked from the search results the editor re-runs your callback with a synthetic activation for that item, so your `if (ImGui::MenuItem(...))` branch executes exactly as on a click. Keep that branch self-contained: it runs inside an invisible helper window, so an `ImGui::OpenPopup` issued there will not survive to the next frame.
 
 ## Files
 

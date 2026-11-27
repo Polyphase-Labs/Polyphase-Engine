@@ -19,6 +19,7 @@
 #include "ActionManager.h"
 
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "imgui_dock.h"
 
 #include <algorithm>
@@ -2304,19 +2305,141 @@ void EditorUIHookManager::DrawCustomNodeCategories(void* parentNode)
     }
 }
 
-void EditorUIHookManager::DrawNodeMenuDrawCallbacksFlat(void* parentNode)
+// ---------------------------------------------------------------------------
+// Draw-callback Add Node sections: probe + synthetic activation
+// ---------------------------------------------------------------------------
+//
+// AddNodeMenuItems hands us an opaque ImGui callback, so the only way to learn
+// what it offers is to run it. We run it inside a full-viewport window that
+// is fully transparent, ignores mouse and nav, and never takes focus (which
+// would close the Add Node popup we're drawing from). ImGui's item-info hook
+// (IMGUI_ENABLE_TEST_ENGINE, see imconfig.h) reports each item's id + label
+// while ImGuiContext::TestEngineHookItems is set.
+//
+// Activation reuses the same window so ids match, and sets NavActivateId /
+// NavActivateDownId to the captured id: ButtonBehavior treats that exactly
+// like a keyboard activation, so the addon's `if (ImGui::MenuItem(...))`
+// branch runs. Nav state is restored right after.
+
+namespace
 {
-    std::string lastCategory;
-    for (const RegisteredNodeMenuItems& item : mNodeMenuItems)
+    struct NodeMenuCaptureState
     {
-        if (!item.mDrawFunc) continue;
-        if (item.mCategory != lastCategory)
+        std::vector<CapturedNodeMenuItem>* mOut = nullptr;
+        const char* mCategory = "";
+        int32_t mCallbackIndex = -1;
+    };
+    NodeMenuCaptureState sNodeMenuCapture;
+}
+
+void ImGuiTestEngineHook_ItemAdd(ImGuiContext*, ImGuiID, const ImRect&, const ImGuiLastItemData*) {}
+void ImGuiTestEngineHook_Log(ImGuiContext*, const char*, ...) {}
+const char* ImGuiTestEngine_FindItemDebugLabel(ImGuiContext*, ImGuiID) { return nullptr; }
+
+void ImGuiTestEngineHook_ItemInfo(ImGuiContext* ctx, ImGuiID id, const char* label, ImGuiItemStatusFlags flags)
+{
+    if (sNodeMenuCapture.mOut == nullptr || ctx != ImGui::GetCurrentContext() || label == nullptr)
+        return;
+
+    // Submenu headers (BeginMenu) can't be activated from a flat list.
+    if (flags & ImGuiItemStatusFlags_Openable)
+        return;
+
+    // MenuItem reports twice: once for its inner Selectable("") and once with
+    // the real label. Dropping empty rendered text keeps only the latter.
+    const char* labelEnd = ImGui::FindRenderedTextEnd(label);
+    if (labelEnd == label)
+        return;
+
+    CapturedNodeMenuItem item;
+    item.mImGuiId = id;
+    item.mLabel.assign(label, labelEnd);
+    item.mCategory = sNodeMenuCapture.mCategory;
+    item.mCallbackIndex = sNodeMenuCapture.mCallbackIndex;
+    sNodeMenuCapture.mOut->push_back(std::move(item));
+}
+
+void EditorUIHookManager::RunNodeMenuDrawCallbacksHidden(void* parentNode, int32_t onlyCallbackIndex,
+                                                         unsigned int activateId,
+                                                         std::vector<CapturedNodeMenuItem>* capture)
+{
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+
+    // Size set on both axes so ImGui never hides the window for a measuring
+    // frame, and the whole viewport so nothing the callback draws is clipped
+    // (clipped items return before ItemInfo fires and can't be activated).
+    ImGui::SetNextWindowPos(viewport->WorkPos);
+    ImGui::SetNextWindowSize(viewport->WorkSize);
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.0f);
+
+    const ImGuiWindowFlags flags =
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
+        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs |
+        ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing |
+        ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse;
+
+    if (ImGui::Begin("##AddNodeHookProbe", nullptr, flags))
+    {
+        const bool prevHook = g.TestEngineHookItems;
+        const ImGuiID prevActivate = g.NavActivateId;
+        const ImGuiID prevActivateDown = g.NavActivateDownId;
+        const ImGuiID prevActivatePressed = g.NavActivatePressedId;
+
+        if (capture != nullptr)
         {
-            ImGui::TextDisabled("%s", item.mCategory.c_str());
-            lastCategory = item.mCategory;
+            sNodeMenuCapture.mOut = capture;
+            g.TestEngineHookItems = true;
         }
-        item.mDrawFunc(parentNode, item.mUserData);
+        if (activateId != 0)
+        {
+            g.NavActivateId = activateId;
+            g.NavActivateDownId = activateId;
+            g.NavActivatePressedId = 0;
+        }
+
+        for (int32_t i = 0; i < (int32_t)mNodeMenuItems.size(); ++i)
+        {
+            const RegisteredNodeMenuItems& item = mNodeMenuItems[i];
+            if (!item.mDrawFunc) continue;
+            if (onlyCallbackIndex >= 0 && i != onlyCallbackIndex) continue;
+
+            sNodeMenuCapture.mCategory = item.mCategory.c_str();
+            sNodeMenuCapture.mCallbackIndex = i;
+
+            // Per-section id scope so two addons offering the same label get
+            // distinct ids and a trigger can't press both.
+            ImGui::PushID(i);
+            item.mDrawFunc(parentNode, item.mUserData);
+            ImGui::PopID();
+        }
+
+        sNodeMenuCapture = NodeMenuCaptureState();
+        g.TestEngineHookItems = prevHook;
+        if (activateId != 0)
+        {
+            g.NavActivateId = prevActivate;
+            g.NavActivateDownId = prevActivateDown;
+            g.NavActivatePressedId = prevActivatePressed;
+        }
     }
+    ImGui::End();
+    ImGui::PopStyleVar();
+}
+
+void EditorUIHookManager::CaptureNodeMenuDrawCallbackItems(std::vector<CapturedNodeMenuItem>& out, void* parentNode)
+{
+    out.clear();
+    if (mNodeMenuItems.empty())
+        return;
+    RunNodeMenuDrawCallbacksHidden(parentNode, -1, 0, &out);
+}
+
+void EditorUIHookManager::TriggerCapturedNodeMenuItem(const CapturedNodeMenuItem& item, void* parentNode)
+{
+    if (item.mCallbackIndex < 0 || item.mCallbackIndex >= (int32_t)mNodeMenuItems.size())
+        return;
+    RunNodeMenuDrawCallbacksHidden(parentNode, item.mCallbackIndex, item.mImGuiId, nullptr);
 }
 
 void EditorUIHookManager::DrawCreateAssetItems()

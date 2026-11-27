@@ -329,11 +329,14 @@ namespace Http
     }
 }
 
-#elif defined(PLATFORM_WEB) && PLATFORM_WEB
+#elif (defined(PLATFORM_WEB) && PLATFORM_WEB) || defined(POLYPHASE_HTTP_ADDON_PROVIDED)
 
 // ---------------------------------------------------------------------------
 // Nothing here. The WebGL2 addon's Runtime/Web/Http_Web.cpp defines every
-// Http::* symbol against the browser's fetch() API.
+// Http::* symbol against the browser's fetch() API. Other build-target addons
+// that have threads and a real HttpBackend (the PSP's Runtime/PSP/Http_PSP.cpp
+// on sceKernel threads + sceNetInet) define POLYPHASE_HTTP_ADDON_PROVIDED and
+// supply the namespace the same way, so the stubs below stay out of the link.
 // ---------------------------------------------------------------------------
 
 #else  // POLYPHASE_PLATFORM_ADDON

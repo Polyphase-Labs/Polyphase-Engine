@@ -315,6 +315,9 @@ static bool showTheming = false;
 static char sAddNodeSearchBuffer[128] = {};
 static int32_t sAddNodeSearchSelected = 0;
 static int32_t sAddNodeSearchFrames = 0;
+// Items probed from draw-callback addon sections, refreshed each time the
+// menu opens (see EditorUIHookManager::CaptureNodeMenuDrawCallbackItems).
+static std::vector<CapturedNodeMenuItem> sAddNodeCapturedAddonItems;
 
 // Optional monospace font with extended Unicode coverage, loaded for the
 // CLI Terminal panel only. May remain null if F_RobotoMono16.ttf isn't
@@ -4403,13 +4406,14 @@ static void BuildSceneCategoryMap()
 
 struct AddNodeSearchEntry
 {
-    enum Kind : uint8_t { Class, Scene, Basic, AddonItem };
+    enum Kind : uint8_t { Class, Scene, Basic, AddonItem, AddonCaptured };
 
     std::string mLabel;
     std::string mCategory;
     Kind mKind;
     int32_t mRank;
-    int32_t mAddonIndex;   // AddonItem only: index into GetNodeMenuItemSingles()
+    int32_t mAddonIndex;   // AddonItem: index into GetNodeMenuItemSingles();
+                           // AddonCaptured: index into sAddNodeCapturedAddonItems
 };
 
 static std::string ToLowerCopy(const std::string& in)
@@ -4423,8 +4427,8 @@ static std::string ToLowerCopy(const std::string& in)
 // Flatten every leaf the categorized Add Node tree can spawn into one list,
 // keeping the "3D / Lighting"-style path so the result row can show where
 // the entry normally lives. Addon entries registered declaratively through
-// EditorUIHooks::AddNodeMenuItem are included; the older draw-callback
-// AddNodeMenuItems sections are opaque and get drawn unfiltered instead.
+// EditorUIHooks::AddNodeMenuItem are included directly; the draw-callback
+// AddNodeMenuItems sections contribute whatever was captured on menu open.
 static void CollectAddNodeSearchEntries(std::vector<AddNodeSearchEntry>& out)
 {
     auto addClasses = [&](const char* prefix,
@@ -4483,6 +4487,12 @@ static void CollectAddNodeSearchEntries(std::vector<AddNodeSearchEntry>& out)
             if (label.empty()) continue;
             out.push_back({ label, cat, AddNodeSearchEntry::AddonItem, 0, (int32_t)i });
         }
+    }
+
+    for (size_t i = 0; i < sAddNodeCapturedAddonItems.size(); ++i)
+    {
+        const CapturedNodeMenuItem& c = sAddNodeCapturedAddonItems[i];
+        out.push_back({ c.mLabel, c.mCategory, AddNodeSearchEntry::AddonCaptured, 0, (int32_t)i });
     }
 }
 
@@ -4577,6 +4587,12 @@ void DrawAddNodeMenu(Node* node)
         sAddNodeSearchSelected = 0;
         sAddNodeSearchFrames = 0;
         ImGui::SetKeyboardFocusHere();
+
+        EditorUIHookManager* hookMgr = EditorUIHookManager::Get();
+        if (hookMgr != nullptr)
+            hookMgr->CaptureNodeMenuDrawCallbackItems(sAddNodeCapturedAddonItems, node);
+        else
+            sAddNodeCapturedAddonItems.clear();
     }
     sAddNodeSearchFrames++;
 
@@ -4677,6 +4693,17 @@ void DrawAddNodeMenu(Node* node)
                         }
                         break;
                     }
+                    case AddNodeSearchEntry::AddonCaptured:
+                    {
+                        EditorUIHookManager* hookMgr = EditorUIHookManager::Get();
+                        if (hookMgr != nullptr &&
+                            e.mAddonIndex >= 0 &&
+                            e.mAddonIndex < (int32_t)sAddNodeCapturedAddonItems.size())
+                        {
+                            hookMgr->TriggerCapturedNodeMenuItem(sAddNodeCapturedAddonItems[e.mAddonIndex], node);
+                        }
+                        break;
+                    }
                     }
                     ImGui::CloseCurrentPopup();
                     break;
@@ -4685,18 +4712,6 @@ void DrawAddNodeMenu(Node* node)
 
             if (scrolling)
                 ImGui::EndChild();
-        }
-
-        // Draw-callback addon sections (AddNodeMenuItems) can't be filtered,
-        // so list them unfiltered below the results rather than hiding them.
-        {
-            EditorUIHookManager* hookMgr = EditorUIHookManager::Get();
-            if (hookMgr != nullptr && hookMgr->HasNodeMenuDrawCallbacks())
-            {
-                ImGui::Separator();
-                ImGui::TextDisabled("Addon items");
-                hookMgr->DrawNodeMenuDrawCallbacksFlat(node);
-            }
         }
 
         sScenesByCategory.clear();

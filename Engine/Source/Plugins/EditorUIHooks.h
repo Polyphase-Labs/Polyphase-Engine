@@ -601,10 +601,13 @@ struct EditorUIHooks
     /**
      * @brief Extend the "Add Node" submenu with a custom ImGui draw callback.
      *
-     * Items drawn this way are opaque to the editor: they appear in the
-     * category tree but cannot be matched by the Add Node search box (they
-     * are listed unfiltered under "Addon items" while a search is active).
-     * Prefer AddNodeMenuItem (singular) so entries are searchable.
+     * The Add Node search box lists these items too: the editor probes the
+     * callback once each time the menu opens and records every MenuItem /
+     * Selectable it draws, then activates the chosen one by re-running the
+     * callback with a synthetic activation for that item. Items inside a
+     * nested BeginMenu are not expanded by the probe, and items whose label
+     * depends on hover state won't match reliably - prefer AddNodeMenuItem
+     * (singular) for anything that should always be searchable.
      *
      * @param hookId Unique identifier for this hook
      * @param category Category name: "3D", "Widget", "Other", or custom name for a new submenu

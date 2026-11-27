@@ -37,6 +37,15 @@
     #define IMGUI_API __attribute__((visibility("default")))
 #endif
 
+// Item-info hooks let the editor enumerate the menu items native addons draw
+// through the engine's exported ImGui (Add Node search). The hook functions
+// are defined in Editor/EditorUIHookManager.cpp and only fire while
+// ImGuiContext::TestEngineHookItems is set, so the cost outside a capture
+// pass is one bool test per item.
+#if defined(EDITOR) && EDITOR
+    #define IMGUI_ENABLE_TEST_ENGINE
+#endif
+
 //---- Don't define obsolete functions/enums/behaviors. Consider enabling from time to time after updating to clean your code of obsolete function/names.
 //#define IMGUI_DISABLE_OBSOLETE_FUNCTIONS
 //#define IMGUI_DISABLE_OBSOLETE_KEYIO                      // 1.87: disable legacy io.KeyMap[]+io.KeysDown[] in favor io.AddKeyEvent(). This will be folded into IMGUI_DISABLE_OBSOLETE_FUNCTIONS in a few versions.
