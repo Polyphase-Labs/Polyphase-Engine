@@ -77,3 +77,10 @@ POLYPHASE_API void GFX_SetStereoEyeSeparation(float worldUnits);
 POLYPHASE_API float GFX_GetStereoEyeSeparation();
 POLYPHASE_API void GFX_SetStereoConvergence(float worldUnits);
 POLYPHASE_API float GFX_GetStereoConvergence();
+
+// Full or half side-by-side. Full (the default) is for a picture twice as wide as one eye's
+// view, such as 3840x1080: each half is shown as it is. Half is for an ordinary picture such as
+// 1920x1080 whose halves the display stretches to full width: each eye is drawn squeezed to
+// half width so that it comes out right after the stretch, at half the horizontal detail.
+POLYPHASE_API void GFX_SetStereoHalfWidth(bool halfWidth);
+POLYPHASE_API bool GFX_IsStereoHalfWidth();

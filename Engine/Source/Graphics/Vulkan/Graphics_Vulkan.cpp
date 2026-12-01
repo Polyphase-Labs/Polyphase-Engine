@@ -78,6 +78,7 @@ void GFX_SetViewport(int32_t x, int32_t y, int32_t width, int32_t height, bool h
 static bool sStereoEnabled = false;
 static float sStereoEyeSeparation = 0.064f;
 static float sStereoConvergence = 3.0f;
+static bool sStereoHalfWidth = false;
 // The eye GFX_MakePerspectiveMatrix builds a projection for; -1 is the ordinary centre view.
 static int32_t sStereoSceneEye = -1;
 // The eye the UI is being squeezed into, and the full UI rect it is squeezed from; -1 is none.
@@ -129,6 +130,8 @@ void GFX_SetStereoEyeSeparation(float worldUnits) { sStereoEyeSeparation = glm::
 float GFX_GetStereoEyeSeparation() { return sStereoEyeSeparation; }
 void GFX_SetStereoConvergence(float worldUnits) { sStereoConvergence = glm::max(worldUnits, 0.0f); }
 float GFX_GetStereoConvergence() { return sStereoConvergence; }
+void GFX_SetStereoHalfWidth(bool halfWidth) { sStereoHalfWidth = halfWidth; }
+bool GFX_IsStereoHalfWidth() { return sStereoHalfWidth; }
 
 uint32_t GFX_GetNumEyes()
 {
@@ -221,9 +224,10 @@ glm::mat4 GFX_MakePerspectiveMatrix(float fovyDegrees, float aspectRatio, float 
         preRotateMat = glm::rotate(preRotateMat, glm::radians(180.0f), rotationAxis);
     }
 
-    if (sStereoSceneEye >= 0)
+    if (sStereoSceneEye >= 0 && !sStereoHalfWidth)
     {
-        // An eye gets half the width of the viewport the camera measured its aspect from.
+        // An eye gets half the width of the viewport the camera measured its aspect from. In
+        // half side-by-side the display stretches that half back out, so the aspect stays.
         aspectRatio *= 0.5f;
     }
 
