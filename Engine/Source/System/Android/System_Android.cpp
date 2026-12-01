@@ -747,7 +747,17 @@ void SYS_DestroyThread(ThreadObject* thread)
 MutexObject* SYS_CreateMutex()
 {
     MutexObject* retMutex = new MutexObject();
-    int status = pthread_mutex_init(retMutex, nullptr);
+
+    // Recursive, like the Linux and Windows ones. LogX() holds the log mutex while it calls
+    // Console::WriteOutput(), which takes it again; with a plain mutex that second lock never
+    // returns and the game hangs on a black screen at its second log line.
+    pthread_mutexattr_t mutexAttrib;
+    pthread_mutexattr_init(&mutexAttrib);
+    pthread_mutexattr_settype(&mutexAttrib, PTHREAD_MUTEX_RECURSIVE);
+
+    int status = pthread_mutex_init(retMutex, &mutexAttrib);
+
+    pthread_mutexattr_destroy(&mutexAttrib);
 
     if (status != 0)
     {
