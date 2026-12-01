@@ -61,3 +61,19 @@ struct GfxVulkanAddonHandles
 // Renderer::RegisterCustomRenderPass) — otherwise the command buffer and
 // render pass fields will be VK_NULL_HANDLE.
 POLYPHASE_API bool GFX_GetVulkanAddonHandles(GfxVulkanAddonHandles& out);
+
+// Side-by-side stereo, for displays that show the left half of the picture to the left eye and
+// the right half to the right (AR/VR glasses in SBS mode, 3D TVs). Off by default. While on,
+// perspective scenes and the UI are drawn once per eye into half of the viewport each; in the
+// editor it only applies while playing. Orthographic cameras are drawn the same for both eyes.
+//
+//   eye separation  distance between the eyes in world units (0.064 = 64 mm if 1 unit is 1 m)
+//   convergence     distance in world units at which things appear at the screen's own depth;
+//                   nearer things come out of the screen, farther ones go in. 0 = parallel
+//                   eyes, where everything appears in front of the screen.
+POLYPHASE_API void GFX_SetStereoEnabled(bool enabled);
+POLYPHASE_API bool GFX_IsStereoEnabled();
+POLYPHASE_API void GFX_SetStereoEyeSeparation(float worldUnits);
+POLYPHASE_API float GFX_GetStereoEyeSeparation();
+POLYPHASE_API void GFX_SetStereoConvergence(float worldUnits);
+POLYPHASE_API float GFX_GetStereoConvergence();

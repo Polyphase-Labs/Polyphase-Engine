@@ -34,6 +34,19 @@ void GFX_EndFrame();
 void GFX_BeginScreen(uint32_t screenIndex);
 void GFX_BeginView(uint32_t viewIndex);
 
+// Side-by-side stereo: the scene and the UI are each drawn once per eye into half of the
+// viewport. Only the Vulkan backend implements it, and only when a game switches it on; every
+// other backend has one eye and these compile away. (3DS stereo is separate: it uses views.)
+#if API_VULKAN
+uint32_t GFX_GetNumEyes();
+void GFX_BeginEye(uint32_t eyeIndex, bool ui);
+void GFX_EndEyes(bool ui);
+#else
+inline uint32_t GFX_GetNumEyes() { return 1; }
+inline void GFX_BeginEye(uint32_t, bool) {}
+inline void GFX_EndEyes(bool) {}
+#endif
+
 bool GFX_ShouldCullLights();
 
 void GFX_BeginRenderPass(RenderPassId renderPassId);

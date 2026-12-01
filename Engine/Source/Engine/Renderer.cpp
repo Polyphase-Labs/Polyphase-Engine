@@ -1798,44 +1798,52 @@ void Renderer::Render(World* world, int32_t screenIndex)
                     // ******************
                     GFX_BeginRenderPass(RenderPassId::Forward);
 
-                    if (GetDebugMode() != DEBUG_WIREFRAME)
+                    // One eye everywhere except Vulkan with stereo switched on.
+                    const uint32_t numEyes = GFX_GetNumEyes();
+                    for (uint32_t eye = 0; eye < numEyes; ++eye)
                     {
-                        GFX_EnableMaterials(true);
+                        GFX_BeginEye(eye, false);
 
-                        GFX_SetPipelineState(PipelineConfig::Forward);
-                        RenderDraws(mOpaqueDraws);
-                        RenderDraws(mSimpleShadowDraws);
-                        // Reset state that was altered by shadow mesh draws.
-                        GFX_SetPipelineState(PipelineConfig::Forward);
-                        RenderDraws(mPostShadowOpaqueDraws);
+                        if (GetDebugMode() != DEBUG_WIREFRAME)
+                        {
+                            GFX_EnableMaterials(true);
 
-                        RenderDraws(mTranslucentDraws);
+                            GFX_SetPipelineState(PipelineConfig::Forward);
+                            RenderDraws(mOpaqueDraws);
+                            RenderDraws(mSimpleShadowDraws);
+                            // Reset state that was altered by shadow mesh draws.
+                            GFX_SetPipelineState(PipelineConfig::Forward);
+                            RenderDraws(mPostShadowOpaqueDraws);
 
-                        RenderDebugDraws(mDebugDraws);
-                        RenderDebugDraws(Gizmos::GetSolidDraws());
+                            RenderDraws(mTranslucentDraws);
 
-                        GFX_EnableMaterials(false);
+                            RenderDebugDraws(mDebugDraws);
+                            RenderDebugDraws(Gizmos::GetSolidDraws());
+
+                            GFX_EnableMaterials(false);
+                        }
+
+                        RenderDraws(mWireframeDraws, PipelineConfig::Wireframe);
+                        RenderDebugDraws(mDebugDraws, PipelineConfig::Wireframe);
+                        RenderDebugDraws(Gizmos::GetWireDraws(), PipelineConfig::Wireframe);
+
+                        if (GetDebugMode() == DEBUG_COLLISION)
+                        {
+                            RenderDebugDraws(mCollisionDraws, PipelineConfig::Collision);
+                        }
+
+                        // Native-addon custom render passes. Runs after opaque +
+                        // translucent + debug + gizmo draws so addons (e.g. the
+                        // Gaussian Splat addon) can alpha-composite over the
+                        // rendered scene, and before the world's line buffer so
+                        // debug overlays still draw on top. See
+                        // Renderer::RegisterCustomRenderPass.
+                        RunCustomRenderPasses();
+
+                        GFX_DrawLines(world->GetLines());
+                        GFX_DrawLines(Gizmos::GetLines());
                     }
-
-                    RenderDraws(mWireframeDraws, PipelineConfig::Wireframe);
-                    RenderDebugDraws(mDebugDraws, PipelineConfig::Wireframe);
-                    RenderDebugDraws(Gizmos::GetWireDraws(), PipelineConfig::Wireframe);
-
-                    if (GetDebugMode() == DEBUG_COLLISION)
-                    {
-                        RenderDebugDraws(mCollisionDraws, PipelineConfig::Collision);
-                    }
-
-                    // Native-addon custom render passes. Runs after opaque +
-                    // translucent + debug + gizmo draws so addons (e.g. the
-                    // Gaussian Splat addon) can alpha-composite over the
-                    // rendered scene, and before the world's line buffer so
-                    // debug overlays still draw on top. See
-                    // Renderer::RegisterCustomRenderPass.
-                    RunCustomRenderPasses();
-
-                    GFX_DrawLines(world->GetLines());
-                    GFX_DrawLines(Gizmos::GetLines());
+                    GFX_EndEyes(false);
 
                     GFX_EndRenderPass();
                 }
@@ -1883,7 +1891,15 @@ void Renderer::Render(World* world, int32_t screenIndex)
             GFX_SetViewport(viewportX, viewportY, viewportWidth, viewportHeight);
             GFX_SetScissor(viewportX, viewportY, viewportWidth, viewportHeight);
             GFX_BeginRenderPass(RenderPassId::Ui);
-            RenderDraws(mWidgetDraws);
+            {
+                const uint32_t numEyes = GFX_GetNumEyes();
+                for (uint32_t eye = 0; eye < numEyes; ++eye)
+                {
+                    GFX_BeginEye(eye, true);
+                    RenderDraws(mWidgetDraws);
+                }
+                GFX_EndEyes(true);
+            }
             GFX_EndRenderPass();
         }
 

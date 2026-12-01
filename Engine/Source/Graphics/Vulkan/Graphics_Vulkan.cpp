@@ -6,6 +6,10 @@
 
 #include "Maths.h"
 #include "Engine.h"
+#include "Renderer.h"
+#include "World.h"
+#include "Nodes/3D/Camera3d.h"
+#include "Graphics/Vulkan/GraphicsVulkanAddon.h"
 
 extern VulkanContext* gVulkanContext;
 
@@ -70,9 +74,132 @@ void GFX_SetViewport(int32_t x, int32_t y, int32_t width, int32_t height, bool h
     gVulkanContext->SetViewport(x, y, width, height, handlePrerotation, false);
 }
 
+// Side-by-side stereo state. See GraphicsVulkanAddon.h for what the settings mean.
+static bool sStereoEnabled = false;
+static float sStereoEyeSeparation = 0.064f;
+static float sStereoConvergence = 3.0f;
+// The eye GFX_MakePerspectiveMatrix builds a projection for; -1 is the ordinary centre view.
+static int32_t sStereoSceneEye = -1;
+// The eye the UI is being squeezed into, and the full UI rect it is squeezed from; -1 is none.
+static int32_t sStereoUiEye = -1;
+static glm::ivec4 sStereoUiRect = {};
+
+static bool IsStereoActive()
+{
+#if EDITOR
+    // The editor's own camera and viewport stay as they are; stereo is for the running game.
+    if (!IsPlaying())
+    {
+        return false;
+    }
+#endif
+    return sStereoEnabled;
+}
+
+// The half of a rect (x, y, width, height) that belongs to an eye. The right eye takes the odd
+// pixel when the width is odd.
+static glm::ivec4 StereoEyeRect(glm::ivec4 rect, uint32_t eyeIndex)
+{
+    const int32_t leftWidth = rect.z / 2;
+    return (eyeIndex == 0)
+        ? glm::ivec4(rect.x, rect.y, leftWidth, rect.w)
+        : glm::ivec4(rect.x + leftWidth, rect.y, rect.z - leftWidth, rect.w);
+}
+
 void GFX_SetScissor(int32_t x, int32_t y, int32_t width, int32_t height, bool handlePrerotation)
 {
+    if (sStereoUiEye >= 0 && sStereoUiRect.z > 0)
+    {
+        // Widgets scissor in full-window pixels, but the UI is being drawn into one eye's half
+        // of the window, so their rects have to be squeezed the same way.
+        const glm::ivec4 eyeRect = StereoEyeRect(sStereoUiRect, uint32_t(sStereoUiEye));
+        const float scale = float(eyeRect.z) / float(sStereoUiRect.z);
+        const int32_t left = eyeRect.x + int32_t(float(x - sStereoUiRect.x) * scale);
+        const int32_t right = eyeRect.x + int32_t(float(x + width - sStereoUiRect.x) * scale + 0.5f);
+        x = left;
+        width = right - left;
+    }
+
     gVulkanContext->SetScissor(x, y, width, height, handlePrerotation, false);
+}
+
+void GFX_SetStereoEnabled(bool enabled) { sStereoEnabled = enabled; }
+bool GFX_IsStereoEnabled() { return sStereoEnabled; }
+void GFX_SetStereoEyeSeparation(float worldUnits) { sStereoEyeSeparation = glm::max(worldUnits, 0.0f); }
+float GFX_GetStereoEyeSeparation() { return sStereoEyeSeparation; }
+void GFX_SetStereoConvergence(float worldUnits) { sStereoConvergence = glm::max(worldUnits, 0.0f); }
+float GFX_GetStereoConvergence() { return sStereoConvergence; }
+
+uint32_t GFX_GetNumEyes()
+{
+    return IsStereoActive() ? 2 : 1;
+}
+
+// Points the active camera, and everything on the GPU that mirrors it, at an eye or back at the
+// centre. Each draw bakes the camera's matrix into its own uniforms when it is recorded, and the
+// global uniforms are copied afresh, so draws already recorded for the other eye are unaffected.
+static void ApplyStereoSceneEye(int32_t eyeIndex)
+{
+    sStereoSceneEye = eyeIndex;
+
+    World* world = Renderer::Get()->GetCurrentWorld();
+    Camera3D* camera = (world != nullptr) ? world->GetActiveCamera() : nullptr;
+    if (camera == nullptr)
+    {
+        return;
+    }
+
+    camera->ComputeMatrices();
+
+    // Only the view-projection changes. The shadow matrix stays the one the shadow map was
+    // drawn with, and lighting keeps using the centre position so both eyes shade alike.
+    gVulkanContext->GetGlobalUniformData().mViewProjMatrix = camera->GetViewProjectionMatrix();
+    gVulkanContext->UpdateGlobalDescriptorSet();
+}
+
+void GFX_BeginEye(uint32_t eyeIndex, bool ui)
+{
+    if (!IsStereoActive())
+    {
+        return;
+    }
+
+    if (ui)
+    {
+        sStereoUiEye = -1;
+        sStereoUiRect = glm::ivec4(Renderer::Get()->GetViewport());
+        const glm::ivec4 rect = StereoEyeRect(sStereoUiRect, eyeIndex);
+        gVulkanContext->SetViewport(rect.x, rect.y, rect.z, rect.w, true, false);
+        gVulkanContext->SetScissor(rect.x, rect.y, rect.z, rect.w, true, false);
+        sStereoUiEye = int32_t(eyeIndex);
+    }
+    else
+    {
+        ApplyStereoSceneEye(int32_t(eyeIndex));
+        const glm::ivec4 rect = StereoEyeRect(glm::ivec4(Renderer::Get()->GetSceneViewport()), eyeIndex);
+        gVulkanContext->SetViewport(rect.x, rect.y, rect.z, rect.w, true, true);
+        gVulkanContext->SetScissor(rect.x, rect.y, rect.z, rect.w, true, true);
+    }
+}
+
+void GFX_EndEyes(bool ui)
+{
+    if (ui)
+    {
+        if (sStereoUiEye >= 0)
+        {
+            sStereoUiEye = -1;
+            gVulkanContext->SetViewport(sStereoUiRect.x, sStereoUiRect.y, sStereoUiRect.z, sStereoUiRect.w, true, false);
+            gVulkanContext->SetScissor(sStereoUiRect.x, sStereoUiRect.y, sStereoUiRect.z, sStereoUiRect.w, true, false);
+        }
+    }
+    else if (sStereoSceneEye >= 0)
+    {
+        // Back to the centre view for everything after the scene: culling next frame, picking,
+        // screen-to-world, and the uniforms EndFrame leaves behind. EndRenderPass restores the
+        // viewport itself.
+        ApplyStereoSceneEye(-1);
+    }
 }
 
 glm::mat4 GFX_MakePerspectiveMatrix(float fovyDegrees, float aspectRatio, float zNear, float zFar)
@@ -94,7 +221,29 @@ glm::mat4 GFX_MakePerspectiveMatrix(float fovyDegrees, float aspectRatio, float 
         preRotateMat = glm::rotate(preRotateMat, glm::radians(180.0f), rotationAxis);
     }
 
+    if (sStereoSceneEye >= 0)
+    {
+        // An eye gets half the width of the viewport the camera measured its aspect from.
+        aspectRatio *= 0.5f;
+    }
+
     glm::mat4 perspMat = glm::perspectiveFov(glm::radians(fovyDegrees), aspectRatio, 1.0f, zNear, zFar);
+
+    if (sStereoSceneEye >= 0)
+    {
+        // Where this eye sits, left (-) or right (+) of the camera.
+        const float eyeX = ((sStereoSceneEye == 0) ? -0.5f : 0.5f) * sStereoEyeSeparation;
+
+        // Skew the frustum so both eyes' pictures line up at the convergence distance, then move
+        // the world the opposite way to the eye. Folding the move into the projection leaves the
+        // camera node and its view matrix alone. This has to happen before the pre-rotation.
+        if (sStereoConvergence > 0.0f)
+        {
+            perspMat[2][0] -= perspMat[0][0] * eyeX / sStereoConvergence;
+        }
+        perspMat = perspMat * glm::translate(glm::mat4(1.0f), glm::vec3(-eyeX, 0.0f, 0.0f));
+    }
+
     perspMat[1][1] *= -1.0f;
     perspMat = preRotateMat * perspMat;
 
@@ -176,6 +325,10 @@ bool GFX_GetVulkanAddonHandles(GfxVulkanAddonHandles& out)
     if (Renderer* r = Renderer::Get())
     {
         glm::uvec4 svp = r->GetSceneViewport(-1);
+        if (sStereoSceneEye >= 0)
+        {
+            svp = glm::uvec4(StereoEyeRect(glm::ivec4(svp), uint32_t(sStereoSceneEye)));
+        }
         out.mSceneViewportX      = svp.x;
         out.mSceneViewportY      = svp.y;
         out.mSceneViewportWidth  = svp.z;
