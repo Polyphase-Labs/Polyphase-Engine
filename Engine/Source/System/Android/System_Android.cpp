@@ -79,6 +79,10 @@ static void HandleCommand(struct android_app* app,
             {
                 engineState->mSystem.mWindow = app->window;
                 GFX_Reset();
+
+                // The window that came back is not always the one that left. It can be on
+                // another display, or the same display in another mode.
+                ResizeWindow(ANativeWindow_getWidth(app->window), ANativeWindow_getHeight(app->window));
             }
             else
             {
