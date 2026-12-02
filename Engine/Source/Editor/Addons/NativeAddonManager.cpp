@@ -2248,13 +2248,26 @@ std::string NativeAddonManager::GetIntermediateDir(const std::string& addonId)
 
 // Shadow-copy cache: addon DLLs are LoadLibrary'd from here, not from
 // Intermediate/Plugins/, so the build-output tree stays unlocked.
-//   <projectDir>/Intermediate/PluginsCache/<addonId>/<fingerprint>-<pid>/
+//   <projectDir>/Intermediate/PluginsCache/<addonId>/<fingerprint>-<load>-<pid>/
+//
+// Every load gets a directory of its own. If the previous load of the same
+// fingerprint is still mapped when the addon comes back (FreeLibrary did not
+// drop the last reference, or the loader has not finished with it yet),
+// LoadLibrary on the same path hands back that old module without running its
+// static initializers. Its factories were already stripped on unload, so every
+// node type the addon defines would silently disappear while its Lua bindings,
+// which are registered explicitly, kept working. A new path always maps a new
+// module. The session id stays the suffix so SweepStaleShadowCopies still
+// matches it.
 std::string NativeAddonManager::GetShadowCopyDir(const std::string& addonId,
                                                  const std::string& fingerprint)
 {
+    static uint32_t sLoadCounter = 0;
+    ++sLoadCounter;
+
     const std::string& projectDir = GetEngineState()->mProjectDirectory;
     return projectDir + "Intermediate/PluginsCache/" + addonId + "/" +
-           fingerprint + "-" + mShadowSessionId + "/";
+           fingerprint + "-" + std::to_string(sLoadCounter) + "-" + mShadowSessionId + "/";
 }
 
 // Copy the addon DLL (and its .pdb if present on Windows) into the shadow dir
@@ -3982,6 +3995,79 @@ namespace
     }
 #endif
 
+    // True when a code or data address lies inside the given loaded module.
+    bool IsAddressInModule(void* moduleHandle, const void* address)
+    {
+        if (moduleHandle == nullptr || address == nullptr) return false;
+#if PLATFORM_WINDOWS
+        MODULEINFO info = {};
+        if (!GetModuleInformation(GetCurrentProcess(), (HMODULE)moduleHandle, &info, sizeof(info)))
+        {
+            return false;
+        }
+        const uintptr_t base = (uintptr_t)info.lpBaseOfDll;
+        const uintptr_t p = (uintptr_t)address;
+        return p >= base && p < base + info.SizeOfImage;
+#elif PLATFORM_LINUX || PLATFORM_MAC
+        void* moduleBase = PosixModuleBase(moduleHandle);
+        Dl_info info = {};
+        return moduleBase != nullptr && dladdr(address, &info) != 0 && info.dli_fbase == moduleBase;
+#else
+        return false;
+#endif
+    }
+
+    // Clears C functions that live in the module out of one Lua table, and one
+    // level of tables inside it. Setting an existing field to nil while
+    // traversing is allowed by lua_next.
+    void ScrubLuaTable(lua_State* L, int tableIdx, void* moduleHandle, int depth, size_t& removed)
+    {
+        tableIdx = lua_absindex(L, tableIdx);
+        lua_pushnil(L);
+        while (lua_next(L, tableIdx) != 0)
+        {
+            if (lua_iscfunction(L, -1) &&
+                IsAddressInModule(moduleHandle, reinterpret_cast<const void*>(lua_tocfunction(L, -1))))
+            {
+                lua_pushvalue(L, -2);
+                lua_pushnil(L);
+                lua_rawset(L, tableIdx);
+                ++removed;
+            }
+            else if (depth > 0 && lua_istable(L, -1))
+            {
+                ScrubLuaTable(L, -1, moduleHandle, depth - 1, removed);
+            }
+            lua_pop(L, 1);
+        }
+    }
+
+    // An addon's RegisterScriptFuncs puts its C functions into global tables
+    // (`View.Click`, say) and class metatables. Unloading the DLL leaves those
+    // pointing at unmapped code, and if the rebuild that follows fails nothing
+    // replaces them, so the next script call crashes the editor. Remove them
+    // first: a script then gets a Lua error ("attempt to call a nil value")
+    // instead. A successful reload registers them again.
+    void ScrubLuaFunctionsFromModule(void* moduleHandle)
+    {
+        lua_State* L = GetLua();
+        if (L == nullptr || moduleHandle == nullptr) return;
+
+        const int top = lua_gettop(L);
+        size_t removed = 0;
+        lua_pushglobaltable(L);
+        ScrubLuaTable(L, -1, moduleHandle, 1, removed);
+        lua_pop(L, 1);
+        // Class metatables made with luaL_newmetatable live in the registry.
+        ScrubLuaTable(L, LUA_REGISTRYINDEX, moduleHandle, 1, removed);
+        lua_settop(L, top);
+
+        if (removed > 0)
+        {
+            LogDebug("  removed %zu Lua function(s) belonging to unloaded module", removed);
+        }
+    }
+
     // Free any loaded Asset instances whose vtable lives inside the given DLL.
     // Must run before FreeLibrary so each ~Asset() / Asset::Destroy() call
     // dispatches into still-mapped code. Skipping this leaves AssetStubs holding
@@ -4300,6 +4386,7 @@ bool NativeAddonManager::UnloadNativeAddon(const std::string& addonId)
     // addon hits a duplicate-class-name assert in Node::RegisterFactory when the DLL's
     // static initializer re-registers the same class names.
     StripFactoriesFromModule(state.mModuleHandle);
+    ScrubLuaFunctionsFromModule(state.mModuleHandle);
 #if PLATFORM_MAC
     sMacModuleBases.erase(state.mModuleHandle);
 #endif
