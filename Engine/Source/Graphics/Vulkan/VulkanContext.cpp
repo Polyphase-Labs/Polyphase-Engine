@@ -1006,9 +1006,21 @@ void VulkanContext::CreateSwapchain()
     ciSwapchain.clipped = VK_TRUE;
     ciSwapchain.oldSwapchain = mRetiredSwapchain;
 
-    if (vkCreateSwapchainKHR(mDevice, &ciSwapchain, nullptr, &mSwapchain) != VK_SUCCESS)
+    VkResult swapchainResult = vkCreateSwapchainKHR(mDevice, &ciSwapchain, nullptr, &mSwapchain);
+    if (swapchainResult != VK_SUCCESS && ciSwapchain.oldSwapchain != VK_NULL_HANDLE)
     {
-        LogError("Failed to create swapchain");
+        // Handing over the old swapchain fails when it belongs to a surface that has gone,
+        // as happens on Android when the window moves to another display. Without this the
+        // swapchain stays null and the next call that uses it crashes. Let the old one go and
+        // try again without it.
+        vkDestroySwapchainKHR(mDevice, mRetiredSwapchain, nullptr);
+        mRetiredSwapchain = VK_NULL_HANDLE;
+        ciSwapchain.oldSwapchain = VK_NULL_HANDLE;
+        swapchainResult = vkCreateSwapchainKHR(mDevice, &ciSwapchain, nullptr, &mSwapchain);
+    }
+    if (swapchainResult != VK_SUCCESS)
+    {
+        LogError("Failed to create swapchain (VkResult %d)", (int)swapchainResult);
         OCT_ASSERT(0);
     }
 
@@ -2430,6 +2442,14 @@ bool VulkanContext::SurfaceExtentChanged()
 
 void VulkanContext::RecreateSurface()
 {
+    // A swapchain has to be destroyed before the surface it was made for, and it cannot be
+    // handed to a swapchain on a new surface as oldSwapchain.
+    if (mRetiredSwapchain != VK_NULL_HANDLE)
+    {
+        vkDestroySwapchainKHR(mDevice, mRetiredSwapchain, nullptr);
+        mRetiredSwapchain = VK_NULL_HANDLE;
+    }
+
     if (mSurface != VK_NULL_HANDLE)
     {
         vkDestroySurfaceKHR(mInstance, mSurface, nullptr);
