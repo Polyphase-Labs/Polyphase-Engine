@@ -6,6 +6,7 @@
 #include <cstring>
 #include <functional>
 #include "EditorState.h"
+#include "EditorExtras.h"
 #include "EditorConstants.h"
 #include "EditorIcons.h"
 #include "EditorImgui.h"
@@ -1169,6 +1170,8 @@ void EditorState::BeginPlayInEditor()
 {
     if (mPlayInEditor)
         return;
+
+    EditorExtras::OnBeforeSceneCapture();
 
     EditorProgress::Begin("Entering Play in Editor", "Preparing...");
 

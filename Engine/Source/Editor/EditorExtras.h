@@ -25,6 +25,7 @@ namespace EditorExtras
     void DrawWindows();
     void DrawPanelsMenu();
     void DrawToolsMenu();
+    void DrawEditMenu();
     void DrawNodeContextItems(Node* node);
     void DrawAssetContextItems(AssetStub* stub, AssetDir* dir);
 
@@ -32,6 +33,10 @@ namespace EditorExtras
     void RequestFocusSelection();
 
     void ShowReferences(AssetStub* stub);
+
+    // Called before a scene is captured for saving and before play starts: undoes
+    // editor-only changes to the node tree (isolate) so they never reach the asset.
+    void OnBeforeSceneCapture();
 
     // A dock the layout doesn't know yet is tabbed next to destLabel when it first opens,
     // instead of floating at full window size. Once placed it stays where the user leaves it.

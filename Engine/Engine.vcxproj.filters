@@ -222,6 +222,9 @@
     <Filter Include="Source Files\Editor\AssetInsight">
       <UniqueIdentifier>{33e69dc6-cf18-4613-a030-8b2f39470c10}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\Editor\SceneTools">
+      <UniqueIdentifier>{3837d247-48eb-41b5-b23b-942803766f4d}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files\Editor\InputTester">
       <UniqueIdentifier>{c7bd1bd9-0aad-4896-cf67-fc1f687f6353}</UniqueIdentifier>
     </Filter>
@@ -1831,6 +1834,9 @@
     </ClCompile>
     <ClCompile Include="Source\Editor\InputTester\InputTesterPanel.cpp">
       <Filter>Source Files\Editor\InputTester</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\SceneTools\SceneTools.cpp">
+      <Filter>Source Files\Editor\SceneTools</Filter>
     </ClCompile>
     <ClCompile Include="Source\Editor\AssetInsight\StorageView.cpp">
       <Filter>Source Files\Editor\AssetInsight</Filter>
@@ -3545,6 +3551,9 @@
     </ClInclude>
     <ClInclude Include="Source\Editor\InputTester\InputTesterPanel.h">
       <Filter>Source Files\Editor\InputTester</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\SceneTools\SceneTools.h">
+      <Filter>Source Files\Editor\SceneTools</Filter>
     </ClInclude>
     <ClInclude Include="Source\Editor\AssetInsight\StorageView.h">
       <Filter>Source Files\Editor\AssetInsight</Filter>

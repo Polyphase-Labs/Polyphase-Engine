@@ -131,6 +131,7 @@
 #include "Profiling/ProfilingWindow.h"
 #include "InputTester/InputTesterPanel.h"
 #include "EditorExtras.h"
+#include "SceneTools/SceneTools.h"
 #include "TextureAtlas/TextureAtlasViewer.h"
 #include "VoxelSculpt/VoxelSculptManager.h"
 #include "TerrainSculpt/TerrainSculptManager.h"
@@ -3640,6 +3641,10 @@ static void DrawPropertyList(Object* owner, std::vector<Property>& props)
                     if (!isOverride) ImGui::EndDisabled();
                     ImGui::EndPopup();
                 }
+            }
+            else
+            {
+                SceneTools::DrawPropertyContextMenu(owner, ownerType, prop);
             }
 
             if (kIndentWidth > 0.0f)

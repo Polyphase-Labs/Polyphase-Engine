@@ -10,6 +10,7 @@
 #include "AssetInsight/AssetDatabase.h"
 #include "AssetInsight/ReferencesPanel.h"
 #include "AssetInsight/StorageView.h"
+#include "SceneTools/SceneTools.h"
 #include "Hotkeys/EditorAction.h"
 #include "Hotkeys/EditorHotkeyMap.h"
 #include "Preferences/JsonSettings.h"
@@ -72,6 +73,7 @@ static void SaveState()
     JsonSettings::SetBool(doc, "favoritesOpen", GetFavoritesPanel()->mVisible);
     JsonSettings::SetBool(doc, "referencesOpen", GetReferencesPanel()->mVisible);
     JsonSettings::SetBool(doc, "storageOpen", GetStorageView()->mVisible);
+    JsonSettings::SetBool(doc, "playModeFrame", SceneTools::PlayModeTintEnabled());
 
     JsonSettings::SaveToFile(StatePath(), doc);
 }
@@ -89,6 +91,7 @@ static void LoadState()
     GetFavoritesPanel()->mVisible = JsonSettings::GetBool(doc, "favoritesOpen", false);
     GetReferencesPanel()->mVisible = JsonSettings::GetBool(doc, "referencesOpen", false);
     GetStorageView()->mVisible = JsonSettings::GetBool(doc, "storageOpen", false);
+    SceneTools::PlayModeTintEnabled() = JsonSettings::GetBool(doc, "playModeFrame", true);
 }
 
 void PlaceNewDock(const char* dockLabel, const char* destLabel)
@@ -226,9 +229,12 @@ void DrawWindows()
     {
         sCommandsRegistered = true;
         RegisterPaletteCommands();
+        SceneTools::RegisterCommands(GetCommandPalette());
     }
 
     UpdateHotkeys();
+    SceneTools::Update();
+    SceneTools::DrawWindows();
     GetCommandPalette()->Draw();
     AssetDatabase::Get()->Update();
 
@@ -280,6 +286,7 @@ void DrawNodeContextItems(Node* node)
         }
         SaveState();
     }
+    SceneTools::DrawNodeContextItems(node);
     ImGui::Separator();
 }
 
@@ -316,6 +323,41 @@ void DrawAssetContextItems(AssetStub* stub, AssetDir* dir)
     if (stub != nullptr && ImGui::Selectable(ICON_IC_BASELINE_LINK "  Find References"))
         ShowReferences(stub);
     ImGui::Separator();
+}
+
+void DrawEditMenu()
+{
+    auto shortcut = [](EditorAction action) -> std::string
+    {
+        EditorHotkeyMap* hotkeys = EditorHotkeyMap::Get();
+        KeyBinding binding = hotkeys ? hotkeys->GetBinding(action) : KeyBinding();
+        return binding.IsValid() ? EditorHotkeyMap::BindingToDisplayString(binding) : std::string();
+    };
+
+    const bool hasNodes = !GetEditorState()->GetSelectedNodes().empty();
+
+    if (ImGui::MenuItem("Copy Transform", shortcut(EditorAction::Edit_CopyTransform).c_str(), false, hasNodes))
+        SceneTools::CopyTransform();
+    if (ImGui::MenuItem("Paste Transform", shortcut(EditorAction::Edit_PasteTransform).c_str(), false, hasNodes))
+        SceneTools::PasteTransform();
+    if (ImGui::MenuItem("Group", shortcut(EditorAction::Edit_GroupSelected).c_str(), false, hasNodes))
+        SceneTools::GroupSelected();
+    if (ImGui::MenuItem("Ungroup", nullptr, false, hasNodes))
+        SceneTools::UngroupSelected();
+    if (ImGui::MenuItem("Batch Rename...", shortcut(EditorAction::Edit_BatchRename).c_str()))
+        SceneTools::OpenBatchRename();
+    ImGui::Separator();
+    if (ImGui::MenuItem("Selection Back", shortcut(EditorAction::Select_Back).c_str()))
+        SceneTools::SelectionBack();
+    if (ImGui::MenuItem("Selection Forward", shortcut(EditorAction::Select_Forward).c_str()))
+        SceneTools::SelectionForward();
+    if (ImGui::MenuItem("Isolate Selection", shortcut(EditorAction::View_IsolateSelection).c_str(), SceneTools::IsIsolating()))
+        SceneTools::ToggleIsolate();
+}
+
+void OnBeforeSceneCapture()
+{
+    SceneTools::EndIsolate();
 }
 
 void RequestFocusSelection()

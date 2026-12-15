@@ -515,6 +515,10 @@ static void DrawEditMenu()
 
     ImGui::Separator();
 
+    EditorExtras::DrawEditMenu();
+
+    ImGui::Separator();
+
     if (ImGui::MenuItem("Preferences..."))
         GetPreferencesWindow()->Open();
     if (ImGui::MenuItem("Editor Hotkeys..."))

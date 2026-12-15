@@ -64,6 +64,7 @@ static bool TryClearNodeDefs(std::vector<SceneNodeDef>* vec) noexcept
 #include "EditorState.h"
 #include "EditorIconRegistry.h"
 #include "EditorImgui.h"
+#include "EditorExtras.h"
 
 static std::string sSceneIconStringStorage[kSceneIconCount];
 static const char* sSceneIconStrings[kSceneIconCount + 1];
@@ -548,6 +549,10 @@ const char* Scene::GetTypeName()
 
 void Scene::Capture(Node* root, Platform platform)
 {
+#if EDITOR
+    EditorExtras::OnBeforeSceneCapture();
+#endif
+
     // Need to update asset version after capturing scene.
     // In Scene::SaveStream(), the scene's asset version is checked
     // to see if it differs from the compiled ASSET_CURRENT_VERSION, and if
