@@ -26,6 +26,7 @@ nav:
       - Editor: Info/Editor.md
       - Transform Snapping & Precision: Info/TransformSnapping.md
       - Text & Interface Scale: Info/InterfaceScaling.md
+      - Workflow Tools: Info/WorkflowTools.md
       - Scripting: Info/Scripting.md
       - Templates: Info/Templates.md
       - Addons: Info/Addons.md

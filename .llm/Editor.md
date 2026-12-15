@@ -212,6 +212,32 @@ Use `Polyphase::AssetRefPicker(label, ref, typeFilter)` instead. The inspector's
 
 See `Documentation/Development/EditorWidgets.md` for flag combinations, undo wiring, and full examples.
 
+## Workflow Tools (EditorExtras)
+
+**Entry point:** `EditorExtras.h/.cpp` (+ `EditorExtrasCommands.cpp` for palette commands). `EditorImgui.cpp` and `EditorMainMenu.cpp` call only these functions; each feature lives in its own folder. Add a new workflow panel by drawing it from `EditorExtras::DrawDocks()` with `DrawDock(label, neighbour, visibleFlag, ...)`, adding a `Panel` enum value, and registering a palette command.
+
+| Hook | Called from |
+|------|-------------|
+| `DrawDocks()` | `DrawDockspace()`, before the CLI Terminal dock |
+| `DrawWindows()` | the per-frame floating-window block; also runs hotkeys and per-frame updates |
+| `DrawPanelsMenu()` / `DrawEditMenu()` / `DrawToolsMenu()` | View > Panels, Edit, Tools |
+| `DrawNodeContextItems(node)` / `DrawNodeRowDecoration(node)` | scene-tree row context menu / right after the row's `TreeNodeEx` |
+| `DrawAssetContextItems(stub, dir)` / `DrawAssetHoverPreview(stub)` | asset browser context menu / asset row |
+| `OnBeforeSceneCapture()` | `Scene::Capture` and `EditorState::BeginPlayInEditor`: undoes editor-only node changes (isolate) |
+
+| Folder | Contents |
+|--------|----------|
+| `Favorites/` | `FavoritesPanel`: pinned assets, folders and nodes in nestable groups. Shared groups in `<Project>/EditorData/Favorites.json`, personal in `Saves/Favorites.user.json` |
+| `CommandPalette/` | `CommandPalette`: fuzzy search over commands, addon menu items, assets, nodes. Commands are registered with `AddCommand(label, category, fn, shortcut)` |
+| `AssetInsight/` | `AssetDatabase` (worker-thread scan of asset files for the 64-bit ids of other assets: references and sizes without loading anything), `ReferencesPanel`, `StorageView` (table + squarified treemap), `SceneCheck` (budgets + findings), `AssetPreview` (hover tooltip) |
+| `SceneTools/` | `SceneTools` (copy/paste values, group, batch rename, selection history, isolate, play-mode frame), `NodeMarks` (row colours, headers, notes in `EditorData/SceneMarks.json`), `NodePresets`, `MeasureTool` |
+
+Rules these follow, and new ones should too: nothing is written into scenes or assets (sidecar JSON keyed by scene UUID + node persistent UUID, with the node path as fallback); panel visibility persists in `Preferences/EditorExtras.json`; a dock the saved layout doesn't know is tabbed beside a neighbour via `PlaceNewDock` (a brand-new dock otherwise floats at full window size, see `ImGui::DockExists`); anything that touches node state for display only must be undone in `OnBeforeSceneCapture`.
+
+`EditorHotkeyMap::TriggerAction(action)` makes the JustTriggered queries report an action as pressed for one frame, two frames later. The palette uses it for actions handled in `InputManager::UpdateHotkeys`. Viewport-only actions need the cursor over the viewport, so the palette calls those directly instead.
+
+User guide: `Documentation/Info/WorkflowTools.md`.
+
 ## Key Constants
 
 ```cpp
@@ -233,14 +259,18 @@ enum class PaintMode { None, Color, Instance };
 | Directory | Contents |
 |-----------|----------|
 | `Addons/` | AddonManager, AddonCreator, NativeAddonManager, AddonsWindow |
+| `AssetInsight/` | Asset reference scan, References panel, Storage view, Scene Check |
 | `CharacterCreator/` | Tools > Create > First/Third Person Character. `CharacterRigBuilder` builds the capsule + camera (+ pivot/mesh) + Controller rig the built-in `Engine/Scripts/*PersonController.lua` expect, either cloned into the open scene (one undo step) or captured to a `<Name>.oct` Scene asset and instanced. The dialog is a regular `ImGui::Begin` window, not a popup modal, because `AssetRefPicker` autocomplete/drag-drop breaks under modals. |
+| `CommandPalette/` | Ctrl+K search over commands, assets and nodes |
 | `DebugLog/` | DebugLogWindow (bottom panel log viewer) |
+| `Favorites/` | Favorites panel |
 | `GamePreview/` | Device resolution preview |
 | `ImGuizmo/` | Transform gizmo library |
 | `NodeGraph/` | Node graph editor panel |
 | `Packaging/` | Build profiles and deployment |
 | `Preferences/` | Settings hierarchy (General, Appearance, External, Packaging) |
 | `ProjectSelect/` | Project creation and selection |
+| `SceneTools/` | Copy/paste values, group, batch rename, isolate, marks, notes, presets, measure |
 | `ScriptCreator/` | Lua/C++ script creation dialogs |
 | `ScriptEditor/` | Zep-based code editor |
 | `SecondScreenPreview/` | Second display preview |
