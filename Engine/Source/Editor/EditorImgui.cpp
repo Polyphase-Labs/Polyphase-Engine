@@ -5901,6 +5901,7 @@ static void DrawScenePanel()
             ImGui::SetNextItemAllowOverlap();
             bool nodeOpen = ImGui::TreeNodeEx(nodeLabel.c_str(), nodeFlags);
             AlternatingRowBackground();
+            EditorExtras::DrawNodeRowDecoration(node);
             bool nodeClicked = ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen();
             bool nodeMiddleClicked = ImGui::IsItemClicked(ImGuiMouseButton_Middle);
 

@@ -146,6 +146,7 @@ void RegisterPaletteCommands()
     palette->AddCommand("Toggle Panel: Favorites", "Panels", []() { TogglePanel(Panel::Favorites); });
     palette->AddCommand("Toggle Panel: References", "Panels", []() { TogglePanel(Panel::References); });
     palette->AddCommand("Toggle Panel: Storage", "Panels", []() { TogglePanel(Panel::Storage); });
+    palette->AddCommand("Toggle Panel: Notes", "Panels", []() { TogglePanel(Panel::Notes); });
     palette->AddCommand("Find References of Selected Asset", "Tools", []() { ShowReferences(GetEditorState()->GetSelectedAssetStub()); });
 
     // Tools

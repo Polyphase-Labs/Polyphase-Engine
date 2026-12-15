@@ -11,6 +11,8 @@
 #include "AssetInsight/ReferencesPanel.h"
 #include "AssetInsight/StorageView.h"
 #include "SceneTools/SceneTools.h"
+#include "SceneTools/NodeMarks.h"
+#include "SceneTools/NodePresets.h"
 #include "Hotkeys/EditorAction.h"
 #include "Hotkeys/EditorHotkeyMap.h"
 #include "Preferences/JsonSettings.h"
@@ -39,6 +41,7 @@
 #define ASSETS_DOCK ICON_ASSETS "  Assets"
 #define REFERENCES_DOCK ICON_IC_BASELINE_LINK "  References"
 #define STORAGE_DOCK ICON_MDI_TABLE_SEARCH "  Storage"
+#define NOTES_DOCK ICON_MATERIAL_SYMBOLS_NOTE_ADD_SHARP "  Notes"
 
 namespace EditorExtras
 {
@@ -73,6 +76,7 @@ static void SaveState()
     JsonSettings::SetBool(doc, "favoritesOpen", GetFavoritesPanel()->mVisible);
     JsonSettings::SetBool(doc, "referencesOpen", GetReferencesPanel()->mVisible);
     JsonSettings::SetBool(doc, "storageOpen", GetStorageView()->mVisible);
+    JsonSettings::SetBool(doc, "notesOpen", NodeMarks::Get()->mNotesVisible);
     JsonSettings::SetBool(doc, "playModeFrame", SceneTools::PlayModeTintEnabled());
 
     JsonSettings::SaveToFile(StatePath(), doc);
@@ -91,6 +95,7 @@ static void LoadState()
     GetFavoritesPanel()->mVisible = JsonSettings::GetBool(doc, "favoritesOpen", false);
     GetReferencesPanel()->mVisible = JsonSettings::GetBool(doc, "referencesOpen", false);
     GetStorageView()->mVisible = JsonSettings::GetBool(doc, "storageOpen", false);
+    NodeMarks::Get()->mNotesVisible = JsonSettings::GetBool(doc, "notesOpen", false);
     SceneTools::PlayModeTintEnabled() = JsonSettings::GetBool(doc, "playModeFrame", true);
 }
 
@@ -163,6 +168,7 @@ void DrawDocks()
     DrawDock(FAVORITES_DOCK, SCENE_DOCK, GetFavoritesPanel()->mVisible, 0, []() { GetFavoritesPanel()->DrawContent(); });
     DrawDock(REFERENCES_DOCK, ASSETS_DOCK, GetReferencesPanel()->mVisible, 0, []() { GetReferencesPanel()->DrawContent(); });
     DrawDock(STORAGE_DOCK, ASSETS_DOCK, GetStorageView()->mVisible, 0, []() { GetStorageView()->DrawContent(); });
+    DrawDock(NOTES_DOCK, ASSETS_DOCK, NodeMarks::Get()->mNotesVisible, 0, []() { NodeMarks::Get()->DrawNotesPanel(); });
 
     ImGui::PopStyleColor();
 }
@@ -201,6 +207,7 @@ void TogglePanel(Panel panel)
     case Panel::Favorites: GetFavoritesPanel()->mVisible = !GetFavoritesPanel()->mVisible; break;
     case Panel::References: GetReferencesPanel()->mVisible = !GetReferencesPanel()->mVisible; break;
     case Panel::Storage: GetStorageView()->mVisible = !GetStorageView()->mVisible; break;
+    case Panel::Notes: NodeMarks::Get()->mNotesVisible = !NodeMarks::Get()->mNotesVisible; break;
     }
     SaveState();
 }
@@ -235,6 +242,8 @@ void DrawWindows()
     UpdateHotkeys();
     SceneTools::Update();
     SceneTools::DrawWindows();
+    NodeMarks::Get()->DrawWindows();
+    NodePresets::DrawWindows();
     GetCommandPalette()->Draw();
     AssetDatabase::Get()->Update();
 
@@ -257,6 +266,8 @@ void DrawPanelsMenu()
         TogglePanel(Panel::References);
     if (ImGui::MenuItem("Storage", nullptr, GetStorageView()->mVisible))
         TogglePanel(Panel::Storage);
+    if (ImGui::MenuItem("Notes", nullptr, NodeMarks::Get()->mNotesVisible))
+        TogglePanel(Panel::Notes);
 }
 
 void DrawToolsMenu()
@@ -287,6 +298,8 @@ void DrawNodeContextItems(Node* node)
         SaveState();
     }
     SceneTools::DrawNodeContextItems(node);
+    NodeMarks::Get()->DrawNodeContextItems(node);
+    NodePresets::DrawNodeContextItems(node);
     ImGui::Separator();
 }
 
@@ -323,6 +336,11 @@ void DrawAssetContextItems(AssetStub* stub, AssetDir* dir)
     if (stub != nullptr && ImGui::Selectable(ICON_IC_BASELINE_LINK "  Find References"))
         ShowReferences(stub);
     ImGui::Separator();
+}
+
+void DrawNodeRowDecoration(Node* node)
+{
+    NodeMarks::Get()->DrawRowDecoration(node);
 }
 
 void DrawEditMenu()

@@ -1835,6 +1835,12 @@
     <ClCompile Include="Source\Editor\InputTester\InputTesterPanel.cpp">
       <Filter>Source Files\Editor\InputTester</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Editor\SceneTools\NodePresets.cpp">
+      <Filter>Source Files\Editor\SceneTools</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\SceneTools\NodeMarks.cpp">
+      <Filter>Source Files\Editor\SceneTools</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Editor\SceneTools\SceneTools.cpp">
       <Filter>Source Files\Editor\SceneTools</Filter>
     </ClCompile>
@@ -3551,6 +3557,12 @@
     </ClInclude>
     <ClInclude Include="Source\Editor\InputTester\InputTesterPanel.h">
       <Filter>Source Files\Editor\InputTester</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\SceneTools\NodePresets.h">
+      <Filter>Source Files\Editor\SceneTools</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\SceneTools\NodeMarks.h">
+      <Filter>Source Files\Editor\SceneTools</Filter>
     </ClInclude>
     <ClInclude Include="Source\Editor\SceneTools\SceneTools.h">
       <Filter>Source Files\Editor\SceneTools</Filter>

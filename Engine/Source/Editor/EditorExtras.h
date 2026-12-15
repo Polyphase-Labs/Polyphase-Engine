@@ -16,6 +16,7 @@ namespace EditorExtras
         Favorites,
         References,
         Storage,
+        Notes,
     };
 
     void TogglePanel(Panel panel);
@@ -27,6 +28,7 @@ namespace EditorExtras
     void DrawToolsMenu();
     void DrawEditMenu();
     void DrawNodeContextItems(Node* node);
+    void DrawNodeRowDecoration(Node* node);
     void DrawAssetContextItems(AssetStub* stub, AssetDir* dir);
 
     // Frames the selected node in the 3D viewport on the next frame.

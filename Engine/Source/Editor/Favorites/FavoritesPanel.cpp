@@ -533,6 +533,17 @@ void FavoritesPanel::Activate(const FavoriteItem& item, bool open)
     }
 }
 
+void FavoritesPanel::GoToNode(uint64_t sceneUuid, const std::string& sceneName, uint64_t nodeUuid, const std::string& nodePath)
+{
+    FavoriteItem item;
+    item.mKind = FavoriteKind::Node;
+    item.mAssetUuid = sceneUuid;
+    item.mAssetName = sceneName;
+    item.mNodeUuid = nodeUuid;
+    item.mNodePath = nodePath;
+    Activate(item, true);
+}
+
 void FavoritesPanel::Update()
 {
     if (mPendingSelectFrames > 0)

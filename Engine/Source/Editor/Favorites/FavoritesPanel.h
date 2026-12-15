@@ -62,6 +62,9 @@ public:
     void AddAsset(AssetStub* stub, int32_t groupId = -1);
     void AddFolder(AssetDir* dir, int32_t groupId = -1);
 
+    // Opens the scene if it isn't the open one, then selects and frames the node.
+    void GoToNode(uint64_t sceneUuid, const std::string& sceneName, uint64_t nodeUuid, const std::string& nodePath);
+
     bool mVisible = false;
 
 private:
