@@ -10,6 +10,7 @@
 #include "AssetInsight/AssetDatabase.h"
 #include "AssetInsight/ReferencesPanel.h"
 #include "AssetInsight/StorageView.h"
+#include "AssetInsight/SceneCheck.h"
 #include "SceneTools/SceneTools.h"
 #include "SceneTools/NodeMarks.h"
 #include "SceneTools/NodePresets.h"
@@ -43,6 +44,7 @@
 #define REFERENCES_DOCK ICON_IC_BASELINE_LINK "  References"
 #define STORAGE_DOCK ICON_MDI_TABLE_SEARCH "  Storage"
 #define NOTES_DOCK ICON_MATERIAL_SYMBOLS_NOTE_ADD_SHARP "  Notes"
+#define SCENE_CHECK_DOCK ICON_MATERIAL_SYMBOLS_WARNING "  Scene Check"
 
 namespace EditorExtras
 {
@@ -78,6 +80,7 @@ static void SaveState()
     JsonSettings::SetBool(doc, "referencesOpen", GetReferencesPanel()->mVisible);
     JsonSettings::SetBool(doc, "storageOpen", GetStorageView()->mVisible);
     JsonSettings::SetBool(doc, "notesOpen", NodeMarks::Get()->mNotesVisible);
+    JsonSettings::SetBool(doc, "sceneCheckOpen", GetSceneCheck()->mVisible);
     JsonSettings::SetBool(doc, "playModeFrame", SceneTools::PlayModeTintEnabled());
 
     JsonSettings::SaveToFile(StatePath(), doc);
@@ -97,6 +100,7 @@ static void LoadState()
     GetReferencesPanel()->mVisible = JsonSettings::GetBool(doc, "referencesOpen", false);
     GetStorageView()->mVisible = JsonSettings::GetBool(doc, "storageOpen", false);
     NodeMarks::Get()->mNotesVisible = JsonSettings::GetBool(doc, "notesOpen", false);
+    GetSceneCheck()->mVisible = JsonSettings::GetBool(doc, "sceneCheckOpen", false);
     SceneTools::PlayModeTintEnabled() = JsonSettings::GetBool(doc, "playModeFrame", true);
 }
 
@@ -170,6 +174,7 @@ void DrawDocks()
     DrawDock(REFERENCES_DOCK, ASSETS_DOCK, GetReferencesPanel()->mVisible, 0, []() { GetReferencesPanel()->DrawContent(); });
     DrawDock(STORAGE_DOCK, ASSETS_DOCK, GetStorageView()->mVisible, 0, []() { GetStorageView()->DrawContent(); });
     DrawDock(NOTES_DOCK, ASSETS_DOCK, NodeMarks::Get()->mNotesVisible, 0, []() { NodeMarks::Get()->DrawNotesPanel(); });
+    DrawDock(SCENE_CHECK_DOCK, ASSETS_DOCK, GetSceneCheck()->mVisible, 0, []() { GetSceneCheck()->DrawContent(); });
 
     ImGui::PopStyleColor();
 }
@@ -209,6 +214,7 @@ void TogglePanel(Panel panel)
     case Panel::References: GetReferencesPanel()->mVisible = !GetReferencesPanel()->mVisible; break;
     case Panel::Storage: GetStorageView()->mVisible = !GetStorageView()->mVisible; break;
     case Panel::Notes: NodeMarks::Get()->mNotesVisible = !NodeMarks::Get()->mNotesVisible; break;
+    case Panel::SceneCheck: GetSceneCheck()->mVisible = !GetSceneCheck()->mVisible; break;
     }
     SaveState();
 }
@@ -269,6 +275,8 @@ void DrawPanelsMenu()
         TogglePanel(Panel::Storage);
     if (ImGui::MenuItem("Notes", nullptr, NodeMarks::Get()->mNotesVisible))
         TogglePanel(Panel::Notes);
+    if (ImGui::MenuItem("Scene Check", nullptr, GetSceneCheck()->mVisible))
+        TogglePanel(Panel::SceneCheck);
 }
 
 void DrawToolsMenu()
