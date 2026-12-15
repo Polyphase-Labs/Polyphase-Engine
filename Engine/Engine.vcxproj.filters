@@ -213,6 +213,9 @@
     <Filter Include="Source Files\Editor\Profiling">
       <UniqueIdentifier>{b6ac0ac8-f99c-4795-bf56-fb0e576e5242}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\Editor\Favorites">
+      <UniqueIdentifier>{12c345e3-ab93-4123-bc3c-1f4a4b1141cc}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files\Editor\InputTester">
       <UniqueIdentifier>{c7bd1bd9-0aad-4896-cf67-fc1f687f6353}</UniqueIdentifier>
     </Filter>
@@ -1822,6 +1825,12 @@
     </ClCompile>
     <ClCompile Include="Source\Editor\InputTester\InputTesterPanel.cpp">
       <Filter>Source Files\Editor\InputTester</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Favorites\FavoritesPanel.cpp">
+      <Filter>Source Files\Editor\Favorites</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\EditorExtras.cpp">
+      <Filter>Source Files\Editor</Filter>
     </ClCompile>
     <ClCompile Include="Source\Editor\TutorialRecorder\UiAutomation.cpp">
       <Filter>Source Files\Editor\TutorialRecorder</Filter>
@@ -3515,6 +3524,12 @@
     </ClInclude>
     <ClInclude Include="Source\Editor\InputTester\InputTesterPanel.h">
       <Filter>Source Files\Editor\InputTester</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\Favorites\FavoritesPanel.h">
+      <Filter>Source Files\Editor\Favorites</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\EditorExtras.h">
+      <Filter>Source Files\Editor</Filter>
     </ClInclude>
     <ClInclude Include="Source\Editor\TutorialRecorder\UiAutomation.h">
       <Filter>Source Files\Editor\TutorialRecorder</Filter>

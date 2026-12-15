@@ -38,6 +38,7 @@
 #include "BuildDependencyWindow.h"
 #include "InputMapWindow.h"
 #include "InputTester/InputTesterPanel.h"
+#include "EditorExtras.h"
 #include "Hotkeys/EditorHotkeysWindow.h"
 #include "Hotkeys/EditorHotkeyMap.h"
 #include "Hotkeys/EditorAction.h"
@@ -763,6 +764,7 @@ static void DrawViewMenu()
             GetEditorState()->mShowProfilingPanel = !GetEditorState()->mShowProfilingPanel;
         if (ImGui::MenuItem("CLI Terminal", nullptr, GetTerminalPanel()->mVisible))
             GetTerminalPanel()->mVisible = !GetTerminalPanel()->mVisible;
+        EditorExtras::DrawPanelsMenu();
 
         ImGui::Separator();
         if (ImGui::MenuItem("Reset Layout"))

@@ -1045,6 +1045,8 @@
     <ClCompile Include="Source\Editor\NodeGraph\NodeGraphPanel.cpp" />
     <ClCompile Include="Source\Editor\Profiling\ProfilingWindow.cpp" />
     <ClCompile Include="Source\Editor\InputTester\InputTesterPanel.cpp" />
+    <ClCompile Include="Source\Editor\Favorites\FavoritesPanel.cpp" />
+    <ClCompile Include="Source\Editor\EditorExtras.cpp" />
     <ClCompile Include="Source\Editor\TutorialRecorder\UiAutomation.cpp" />
     <ClCompile Include="Source\Editor\TutorialRecorder\VideoRecorder.cpp" />
     <ClCompile Include="Source\Editor\TutorialRecorder\TutorialScript.cpp" />
@@ -1657,6 +1659,8 @@
     <ClInclude Include="Source\Editor\NodeGraph\NodeGraphPanel.h" />
     <ClInclude Include="Source\Editor\Profiling\ProfilingWindow.h" />
     <ClInclude Include="Source\Editor\InputTester\InputTesterPanel.h" />
+    <ClInclude Include="Source\Editor\Favorites\FavoritesPanel.h" />
+    <ClInclude Include="Source\Editor\EditorExtras.h" />
     <ClInclude Include="Source\Editor\TutorialRecorder\UiAutomation.h" />
     <ClInclude Include="Source\Editor\TutorialRecorder\VideoRecorder.h" />
     <ClInclude Include="Source\Editor\TutorialRecorder\TutorialScript.h" />

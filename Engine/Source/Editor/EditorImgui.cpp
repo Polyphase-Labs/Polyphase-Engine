@@ -130,6 +130,7 @@
 #include "NodeGraph/NodeGraphPanel.h"
 #include "Profiling/ProfilingWindow.h"
 #include "InputTester/InputTesterPanel.h"
+#include "EditorExtras.h"
 #include "TextureAtlas/TextureAtlasViewer.h"
 #include "VoxelSculpt/VoxelSculptManager.h"
 #include "TerrainSculpt/TerrainSculptManager.h"
@@ -913,6 +914,8 @@ static void DrawDockspace()
             recorderOpen && GetEditorState()->mShowRecorderPanel;
     }
     ImGui::PopStyleColor();
+
+    EditorExtras::DrawDocks();
 
     // --- CLI Terminal dock ---
     {
@@ -6185,6 +6188,8 @@ static void DrawScenePanel()
 
                 sNodeContextActive = true;
 
+                EditorExtras::DrawNodeContextItems(node);
+
                 if (node->IsSceneLinked() && ImGui::Selectable("Open Scene"))
                 {
                     GetEditorState()->OpenEditScene(node->GetScene());
@@ -7373,6 +7378,8 @@ static bool DrawAssetsContextPopup(AssetStub* stub, AssetDir* dir)
         else
             curDir = AssetManager::Get()->FindPackagesDirectory();
     }
+
+    EditorExtras::DrawAssetContextItems(stub, dir);
 
     bool readOnly = false;
     if ((stub && stub->mEngineAsset) ||
@@ -17138,6 +17145,7 @@ void EditorImguiDraw()
         GetBuildDependencyWindow()->Draw();
         GetInputMapWindow()->Draw();
         GetEditorHotkeysWindow()->Draw();
+        EditorExtras::DrawWindows();
         GetGitWorkspaceWindow()->Draw();
         GetGitCloneDialog()->Draw();
         GetGitOpenDialog()->Draw();
