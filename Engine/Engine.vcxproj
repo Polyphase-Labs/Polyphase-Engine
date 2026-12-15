@@ -1045,6 +1045,8 @@
     <ClCompile Include="Source\Editor\NodeGraph\NodeGraphPanel.cpp" />
     <ClCompile Include="Source\Editor\Profiling\ProfilingWindow.cpp" />
     <ClCompile Include="Source\Editor\InputTester\InputTesterPanel.cpp" />
+    <ClCompile Include="Source\Editor\AssetInsight\AssetPreview.cpp" />
+    <ClCompile Include="Source\Editor\SceneTools\MeasureTool.cpp" />
     <ClCompile Include="Source\Editor\SceneTools\NodePresets.cpp" />
     <ClCompile Include="Source\Editor\SceneTools\NodeMarks.cpp" />
     <ClCompile Include="Source\Editor\SceneTools\SceneTools.cpp" />
@@ -1667,6 +1669,7 @@
     <ClInclude Include="Source\Editor\NodeGraph\NodeGraphPanel.h" />
     <ClInclude Include="Source\Editor\Profiling\ProfilingWindow.h" />
     <ClInclude Include="Source\Editor\InputTester\InputTesterPanel.h" />
+    <ClInclude Include="Source\Editor\SceneTools\MeasureTool.h" />
     <ClInclude Include="Source\Editor\SceneTools\NodePresets.h" />
     <ClInclude Include="Source\Editor\SceneTools\NodeMarks.h" />
     <ClInclude Include="Source\Editor\SceneTools\SceneTools.h" />

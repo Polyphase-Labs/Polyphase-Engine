@@ -1,6 +1,7 @@
 #if EDITOR
 
 #include "SceneTools.h"
+#include "MeasureTool.h"
 
 #include "ActionManager.h"
 #include "EditorState.h"
@@ -731,6 +732,7 @@ static void DrawOverlays()
 void Update()
 {
     RecordSelection();
+    MeasureTool::Update();
 
     // Isolation must not leak into play: the game runs on a copy of the scene.
     if (sIsolating && IsPlayingInEditor())
@@ -747,12 +749,14 @@ void Update()
     if (hotkeys->IsActionJustTriggered(EditorAction::Select_Back))             SelectionBack();
     if (hotkeys->IsActionJustTriggered(EditorAction::Select_Forward))          SelectionForward();
     if (hotkeys->IsActionJustTriggered(EditorAction::View_IsolateSelection))   ToggleIsolate();
+    if (hotkeys->IsActionJustTriggered(EditorAction::Tool_Measure))            MeasureTool::Toggle();
 }
 
 void DrawWindows()
 {
     DrawBatchRename();
     DrawOverlays();
+    MeasureTool::Draw();
 }
 
 void DrawNodeContextItems(Node* node)
@@ -797,6 +801,7 @@ void RegisterCommands(CommandPalette* palette)
     palette->AddCommand("Selection: Forward", "Edit", []() { SelectionForward(); }, Shortcut(EditorAction::Select_Forward));
     palette->AddCommand("Isolate Selection", "View", []() { ToggleIsolate(); }, Shortcut(EditorAction::View_IsolateSelection));
     palette->AddCommand("Toggle Play-Mode Frame", "View", []() { sPlayModeTint = !sPlayModeTint; });
+    palette->AddCommand("Measure Tool", "Tools", []() { MeasureTool::Toggle(); }, Shortcut(EditorAction::Tool_Measure));
 }
 
 }

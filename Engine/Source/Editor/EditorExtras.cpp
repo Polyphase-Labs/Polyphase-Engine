@@ -13,6 +13,7 @@
 #include "SceneTools/SceneTools.h"
 #include "SceneTools/NodeMarks.h"
 #include "SceneTools/NodePresets.h"
+#include "SceneTools/MeasureTool.h"
 #include "Hotkeys/EditorAction.h"
 #include "Hotkeys/EditorHotkeyMap.h"
 #include "Preferences/JsonSettings.h"
@@ -276,6 +277,8 @@ void DrawToolsMenu()
     std::string shortcut = hotkeys ? EditorHotkeyMap::BindingToDisplayString(hotkeys->GetBinding(EditorAction::UI_CommandPalette)) : std::string();
     if (ImGui::MenuItem("Command Palette...", shortcut.c_str()))
         GetCommandPalette()->Open();
+    if (ImGui::MenuItem("Measure", nullptr, MeasureTool::IsActive()))
+        MeasureTool::Toggle();
 }
 
 void DrawNodeContextItems(Node* node)

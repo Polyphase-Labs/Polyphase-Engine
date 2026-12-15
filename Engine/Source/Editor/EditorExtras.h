@@ -31,6 +31,9 @@ namespace EditorExtras
     void DrawNodeRowDecoration(Node* node);
     void DrawAssetContextItems(AssetStub* stub, AssetDir* dir);
 
+    // Tooltip for the asset row that was just drawn, when it is hovered.
+    void DrawAssetHoverPreview(AssetStub* stub);
+
     // Frames the selected node in the 3D viewport on the next frame.
     void RequestFocusSelection();
 

@@ -8924,6 +8924,8 @@ static void DrawAssetItems(AssetDir* dir, const std::string& filterLower)
             }
         }
 
+        EditorExtras::DrawAssetHoverPreview(stub);
+
         // Right-click acts on the row under the cursor. Pull it into the
         // selection first (unless it's already there) so the context menu's
         // multi-asset entries match what the user sees highlighted.

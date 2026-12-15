@@ -1835,6 +1835,12 @@
     <ClCompile Include="Source\Editor\InputTester\InputTesterPanel.cpp">
       <Filter>Source Files\Editor\InputTester</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Editor\AssetInsight\AssetPreview.cpp">
+      <Filter>Source Files\Editor\AssetInsight</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\SceneTools\MeasureTool.cpp">
+      <Filter>Source Files\Editor\SceneTools</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Editor\SceneTools\NodePresets.cpp">
       <Filter>Source Files\Editor\SceneTools</Filter>
     </ClCompile>
@@ -3557,6 +3563,9 @@
     </ClInclude>
     <ClInclude Include="Source\Editor\InputTester\InputTesterPanel.h">
       <Filter>Source Files\Editor\InputTester</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\SceneTools\MeasureTool.h">
+      <Filter>Source Files\Editor\SceneTools</Filter>
     </ClInclude>
     <ClInclude Include="Source\Editor\SceneTools\NodePresets.h">
       <Filter>Source Files\Editor\SceneTools</Filter>
