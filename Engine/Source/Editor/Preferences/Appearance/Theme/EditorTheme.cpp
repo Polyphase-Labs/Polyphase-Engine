@@ -88,6 +88,7 @@ void ApplyTheme(EditorThemeType type)
     // Clear custom dock tab text color and panel colors before applying any theme.
     // Custom CSS themes will re-set them if specified.
     ImGui::ClearDockTabTextColor();
+    ImGui::ClearDockTabAccent();
     CssThemeParser::ClearPanelColors();
 
     // Reset checkbox size to engine default; a CSS theme may override it later.

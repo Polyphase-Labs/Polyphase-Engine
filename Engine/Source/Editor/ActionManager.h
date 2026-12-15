@@ -262,6 +262,8 @@ public:
     void ExecuteAction(Action* action);
     void Undo();
     void Redo();
+    bool CanUndo() const { return !mActionHistory.empty(); }
+    bool CanRedo() const { return !mActionFuture.empty(); }
 
     // Plugin-action group helpers (used by EditorAction_BeginGroup /
     // EditorAction_EndGroup). Nesting is supported — the outermost

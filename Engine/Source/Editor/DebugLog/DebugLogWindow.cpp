@@ -9,6 +9,7 @@
 #include "Log.h"
 #include "imgui.h"
 #include "EditorIcons.h"
+#include "Preferences/Appearance/Theme/CssThemeParser.h"
 
 #include <cstring>
 #include <cstdio>
@@ -390,7 +391,10 @@ void DebugLogWindow::DrawContent()
         const auto& style = ImGui::GetStyle();
         ImVec4 windowBg = style.Colors[ImGuiCol_WindowBg];
         float luminance = windowBg.x * 0.299f + windowBg.y * 0.587f + windowBg.z * 0.114f;
-        if (luminance < 0.5f)
+        ImVec4 themeAltRow;
+        if (CssThemeParser::GetRowAltBg(themeAltRow))
+            altRowColor = ImGui::ColorConvertFloat4ToU32(themeAltRow);
+        else if (luminance < 0.5f)
             altRowColor = ImGui::ColorConvertFloat4ToU32(ImVec4(1.0f, 1.0f, 1.0f, 0.02f));
         else
             altRowColor = ImGui::ColorConvertFloat4ToU32(ImVec4(0.0f, 0.0f, 0.0f, 0.03f));

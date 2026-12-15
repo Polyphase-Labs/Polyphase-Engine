@@ -19,6 +19,10 @@ static float g_dock_tab_rounding_left = 0.0f;
 static float g_dock_tab_rounding_right = 0.0f;
 static ImU32 g_dock_tab_text_color = 0;
 static bool g_dock_tab_text_color_set = false;
+static ImU32 g_dock_tab_inactive_text_color = 0;
+static bool g_dock_tab_inactive_text_color_set = false;
+static ImU32 g_dock_tab_accent_color = 0;
+static bool g_dock_tab_accent_color_set = false;
 static ImU32 g_dock_splitter_color = 0;
 static bool  g_dock_splitter_color_set = false;
 static ImU32 g_dock_splitter_hover_color = 0;
@@ -889,7 +893,11 @@ struct DockContext
                 }
                 draw_list->PathFillConvex(
                     hovered ? color_hovered : (dock_tab->active ? color_active : color));
-                draw_list->AddText(pos + ImVec2(kTabPadLeft, kTabPadTop), text_color, dock_tab->label, text_end);
+                if (dock_tab->active && g_dock_tab_accent_color_set)
+                    draw_list->AddRectFilled(pos, pos + ImVec2(sz.x, 2.0f), g_dock_tab_accent_color);
+                ImU32 tab_text_color = (!dock_tab->active && !hovered && g_dock_tab_inactive_text_color_set)
+                    ? g_dock_tab_inactive_text_color : text_color;
+                draw_list->AddText(pos + ImVec2(kTabPadLeft, kTabPadTop), tab_text_color, dock_tab->label, text_end);
 
                 dock_tab = dock_tab->next_tab;
             }
@@ -1760,6 +1768,26 @@ void ImGui::ClearDockTabTextColor()
 {
     g_dock_tab_text_color = 0;
     g_dock_tab_text_color_set = false;
+}
+
+void ImGui::SetDockTabInactiveTextColor(ImU32 color)
+{
+    g_dock_tab_inactive_text_color = color;
+    g_dock_tab_inactive_text_color_set = true;
+}
+
+void ImGui::SetDockTabAccentColor(ImU32 color)
+{
+    g_dock_tab_accent_color = color;
+    g_dock_tab_accent_color_set = true;
+}
+
+void ImGui::ClearDockTabAccent()
+{
+    g_dock_tab_inactive_text_color = 0;
+    g_dock_tab_inactive_text_color_set = false;
+    g_dock_tab_accent_color = 0;
+    g_dock_tab_accent_color_set = false;
 }
 
 void ImGui::SetDockSplitterColor(ImU32 color)

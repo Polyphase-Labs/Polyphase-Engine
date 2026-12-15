@@ -407,6 +407,37 @@ static void ParseSelectorBlock(const std::string& selector, const std::string& b
             continue;
         }
 
+        if (sel == "tab:inactive" && prop == "color")
+        {
+            ImVec4 color;
+            if (ResolveColor(val, variables, color))
+            {
+                theme.DockTabInactiveTextColor = color;
+                theme.hasDockTabInactiveTextColor = true;
+            }
+            continue;
+        }
+        if (sel == "tab:active" && prop == "accent")
+        {
+            ImVec4 color;
+            if (ResolveColor(val, variables, color))
+            {
+                theme.DockTabAccentColor = color;
+                theme.hasDockTabAccentColor = true;
+            }
+            continue;
+        }
+        if (sel == "row:alternate" && prop == "background")
+        {
+            ImVec4 color;
+            if (ResolveColor(val, variables, color))
+            {
+                theme.RowAltBg = color;
+                theme.hasRowAltBg = true;
+            }
+            continue;
+        }
+
         // Dock splitter colors
         if (sel == "panel-border" && prop == "color")
         {
@@ -502,6 +533,8 @@ static bool sHasPanelAssetsBg = false;
 static bool sHasPanelSceneBg = false;
 static bool sHasPanelPropertiesBg = false;
 static bool sHasPanelDebugLogBg = false;
+static ImVec4 sRowAltBg;
+static bool sHasRowAltBg = false;
 
 // ---- Public API ----
 
@@ -634,6 +667,15 @@ void ApplyTheme(const CssThemeData& themeData)
         ImGui::SetDockTabTextColor(ImGui::ColorConvertFloat4ToU32(themeData.DockTabTextColor));
     }
 
+    ImGui::ClearDockTabAccent();
+    if (themeData.hasDockTabInactiveTextColor)
+        ImGui::SetDockTabInactiveTextColor(ImGui::ColorConvertFloat4ToU32(themeData.DockTabInactiveTextColor));
+    if (themeData.hasDockTabAccentColor)
+        ImGui::SetDockTabAccentColor(ImGui::ColorConvertFloat4ToU32(themeData.DockTabAccentColor));
+
+    sRowAltBg = themeData.RowAltBg;
+    sHasRowAltBg = themeData.hasRowAltBg;
+
     // Dock splitter and tab bar colors
     ImGui::ClearDockSplitterColors();
     ImGui::ClearDockTabBarBg();
@@ -685,6 +727,12 @@ bool GetPanelDebugLogBg(ImVec4& outColor)
     return false;
 }
 
+bool GetRowAltBg(ImVec4& outColor)
+{
+    if (sHasRowAltBg) { outColor = sRowAltBg; return true; }
+    return false;
+}
+
 void SetPanelColors(const CssThemeData& data)
 {
     sPanelAssetsBg = data.PanelAssetsBg;         sHasPanelAssetsBg = data.hasPanelAssetsBg;
@@ -699,6 +747,7 @@ void ClearPanelColors()
     sHasPanelSceneBg = false;
     sHasPanelPropertiesBg = false;
     sHasPanelDebugLogBg = false;
+    sHasRowAltBg = false;
 }
 
 } // namespace CssThemeParser

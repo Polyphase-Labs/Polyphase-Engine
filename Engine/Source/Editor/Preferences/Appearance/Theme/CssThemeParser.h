@@ -44,6 +44,12 @@ struct CssThemeData
 
     // Dock tab text color (separate from ImGuiCol_Text)
     ImVec4 DockTabTextColor;               bool hasDockTabTextColor = false;
+    ImVec4 DockTabInactiveTextColor;       bool hasDockTabInactiveTextColor = false;
+    ImVec4 DockTabAccentColor;             bool hasDockTabAccentColor = false;
+
+    // Alternating row tint for the scene tree, inspector, asset lists and log.
+    // Drawn over the row, so it should be translucent.
+    ImVec4 RowAltBg;                       bool hasRowAltBg = false;
 
     // Dock splitter / tab bar overrides
     ImVec4 DockSplitterColor;              bool hasDockSplitterColor = false;
@@ -90,6 +96,7 @@ namespace CssThemeParser
     bool GetPanelSceneBg(ImVec4& outColor);
     bool GetPanelPropertiesBg(ImVec4& outColor);
     bool GetPanelDebugLogBg(ImVec4& outColor);
+    bool GetRowAltBg(ImVec4& outColor);
     void SetPanelColors(const CssThemeData& data);
     void ClearPanelColors();
 }

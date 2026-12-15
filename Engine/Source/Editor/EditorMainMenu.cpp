@@ -344,6 +344,17 @@ static void DrawHelpDocumentationMenu()
     }
 }
 
+// The user's current binding for an action, for the right-hand column of a menu item.
+static std::string MenuShortcut(EditorAction action)
+{
+    EditorHotkeyMap* hk = EditorHotkeyMap::Get();
+    if (hk == nullptr)
+        return std::string();
+
+    KeyBinding binding = hk->GetBinding(action);
+    return binding.IsValid() ? EditorHotkeyMap::BindingToDisplayString(binding) : std::string();
+}
+
 static void DrawFileMenu(bool& openSaveSceneAsModal)
 {
     ActionManager* am = ActionManager::Get();
@@ -414,7 +425,7 @@ static void DrawFileMenu(bool& openSaveSceneAsModal)
     {
         if (ImGui::MenuItem("New Scene"))
             GetEditorState()->OpenEditScene(nullptr);
-        if (ImGui::MenuItem("Save Scene", nullptr, false, editScene != nullptr))
+        if (ImGui::MenuItem("Save Scene", MenuShortcut(EditorAction::File_SaveScene).c_str(), false, editScene != nullptr))
         {
             Scene* scene = editScene ? editScene->mSceneAsset.Get<Scene>() : nullptr;
             AssetStub* sceneStub = scene ? AssetManager::Get()->GetAssetStub(scene->GetName()) : nullptr;
@@ -496,9 +507,9 @@ static void DrawEditMenu()
 {
     ActionManager* am = ActionManager::Get();
 
-    if (ImGui::MenuItem("Undo"))
+    if (ImGui::MenuItem("Undo", MenuShortcut(EditorAction::Edit_Undo).c_str(), false, am->CanUndo()))
         am->Undo();
-    if (ImGui::MenuItem("Redo"))
+    if (ImGui::MenuItem("Redo", MenuShortcut(EditorAction::Edit_Redo).c_str(), false, am->CanRedo()))
         am->Redo();
 
     ImGui::Separator();
@@ -518,7 +529,7 @@ static void DrawVersionControlMenu()
 {
     if (ImGui::BeginMenu("Git"))
     {
-        if (ImGui::MenuItem("Open Git Panel"))
+        if (ImGui::MenuItem("Open Git Panel", MenuShortcut(EditorAction::Git_OpenPanel).c_str()))
         {
             GetGitWorkspaceWindow()->Open();
         }
@@ -527,7 +538,7 @@ static void DrawVersionControlMenu()
 
         bool repoOpen = GitService::Get() && GitService::Get()->IsRepositoryOpen();
 
-        if (ImGui::MenuItem("Fetch", nullptr, false, repoOpen))
+        if (ImGui::MenuItem("Fetch", MenuShortcut(EditorAction::Git_Fetch).c_str(), false, repoOpen))
         {
             if (GitService::Get()->GetCurrentRepo())
             {
@@ -539,7 +550,7 @@ static void DrawVersionControlMenu()
             }
         }
 
-        if (ImGui::MenuItem("Pull...", nullptr, false, repoOpen))
+        if (ImGui::MenuItem("Pull...", MenuShortcut(EditorAction::Git_Pull).c_str(), false, repoOpen))
         {
             if (GitService::Get()->GetCurrentRepo())
             {
@@ -551,7 +562,7 @@ static void DrawVersionControlMenu()
             }
         }
 
-        if (ImGui::MenuItem("Push...", nullptr, false, repoOpen))
+        if (ImGui::MenuItem("Push...", MenuShortcut(EditorAction::Git_Push).c_str(), false, repoOpen))
         {
             GitRepository* pushRepo = GitService::Get()->GetCurrentRepo();
             if (pushRepo)
@@ -570,7 +581,7 @@ static void DrawVersionControlMenu()
 
         ImGui::Separator();
 
-        if (ImGui::MenuItem("Refresh", nullptr, false, repoOpen))
+        if (ImGui::MenuItem("Refresh", MenuShortcut(EditorAction::Git_RefreshStatus).c_str(), false, repoOpen))
         {
             if (GitService::Get()->GetCurrentRepo())
             {
@@ -587,20 +598,21 @@ static void DrawViewMenu()
     Renderer* renderer = Renderer::Get();
     Camera3D* cam = GetEditorState()->GetEditorCamera();
     ProjectionMode projMode = cam ? cam->GetProjectionMode() : ProjectionMode::PERSPECTIVE;
-    if ((projMode == ProjectionMode::PERSPECTIVE && ImGui::MenuItem("Orthographic")) ||
-        (projMode == ProjectionMode::ORTHOGRAPHIC && ImGui::MenuItem("Perspective")))
+    const std::string perspShortcut = MenuShortcut(EditorAction::View_PerspToggle);
+    if ((projMode == ProjectionMode::PERSPECTIVE && ImGui::MenuItem("Orthographic", perspShortcut.c_str())) ||
+        (projMode == ProjectionMode::ORTHOGRAPHIC && ImGui::MenuItem("Perspective", perspShortcut.c_str())))
     {
         GetEditorState()->ToggleEditorCameraProjection();
     }
-    if (ImGui::MenuItem("Wireframe"))
+    if (ImGui::MenuItem("Wireframe", MenuShortcut(EditorAction::Debug_Wireframe).c_str(), renderer->GetDebugMode() == DEBUG_WIREFRAME))
         renderer->SetDebugMode(renderer->GetDebugMode() == DEBUG_WIREFRAME ? DEBUG_NONE : DEBUG_WIREFRAME);
-    if (ImGui::MenuItem("Collision"))
+    if (ImGui::MenuItem("Collision", MenuShortcut(EditorAction::Debug_Collision).c_str(), renderer->GetDebugMode() == DEBUG_COLLISION))
         renderer->SetDebugMode(renderer->GetDebugMode() == DEBUG_COLLISION ? DEBUG_NONE : DEBUG_COLLISION);
-    if (ImGui::MenuItem("Proxy"))
+    if (ImGui::MenuItem("Proxy", MenuShortcut(EditorAction::Debug_Proxy).c_str(), renderer->IsProxyRenderingEnabled()))
         renderer->EnableProxyRendering(!renderer->IsProxyRenderingEnabled());
-    if (ImGui::MenuItem("Spline Lines"))
+    if (ImGui::MenuItem("Spline Lines", nullptr, Spline3D::IsSplineLinesVisible()))
         Spline3D::SetSplineLinesVisible(!Spline3D::IsSplineLinesVisible());
-    if (ImGui::MenuItem("Bounds"))
+    if (ImGui::MenuItem("Bounds", MenuShortcut(EditorAction::Debug_BoundsCycle).c_str(), renderer->GetBoundsDebugMode() != BoundsDebugMode::Off))
     {
         uint32_t newMode = (uint32_t(renderer->GetBoundsDebugMode()) + 1) % uint32_t(BoundsDebugMode::Count);
         renderer->SetBoundsDebugMode((BoundsDebugMode)newMode);
@@ -611,14 +623,14 @@ static void DrawViewMenu()
         LogDebug("Occlusion preview %s: with Bounds on, the viewport draws what the game camera culls from its cell (green = visible, red = culled). The viewport itself never culls.",
             renderer->IsOcclusionPreviewEnabled() ? "enabled" : "disabled");
     }
-    if (ImGui::MenuItem("Grid"))
+    if (ImGui::MenuItem("Grid", MenuShortcut(EditorAction::Gizmo_GridToggle).c_str(), IsGridEnabled()))
         ToggleGrid();
-    if (ImGui::MenuItem("Stats"))
+    if (ImGui::MenuItem("Stats", nullptr, renderer->IsStatsOverlayEnabled()))
         renderer->EnableStatsOverlay(!renderer->IsStatsOverlayEnabled());
     {
         bool consolePreview = GetEditorState()->ShouldPreviewConsoleLighting();
         const char* previewLightingLabel = consolePreview ? "Preview Lighting (off: console target)" : "Preview Lighting";
-        if (ImGui::MenuItem(previewLightingLabel, nullptr, false, !consolePreview))
+        if (ImGui::MenuItem(previewLightingLabel, nullptr, GetEditorState()->mPreviewLighting && !consolePreview, !consolePreview))
         {
             GetEditorState()->mPreviewLighting = !GetEditorState()->mPreviewLighting;
             LogDebug("Preview lighting %s", GetEditorState()->mPreviewLighting ? "enabled." : "disabled.");
@@ -727,29 +739,29 @@ static void DrawViewMenu()
 
     if (ImGui::BeginMenu("Panels"))
     {
-        if (ImGui::MenuItem("Scene"))
+        if (ImGui::MenuItem("Scene", nullptr, GetEditorState()->mShowLeftPane))
             GetEditorState()->mShowLeftPane = !GetEditorState()->mShowLeftPane;
-        if (ImGui::MenuItem("Assets"))
+        if (ImGui::MenuItem("Assets", nullptr, GetEditorState()->mShowLeftPane))
             GetEditorState()->mShowLeftPane = !GetEditorState()->mShowLeftPane;
-        if (ImGui::MenuItem("Properties"))
+        if (ImGui::MenuItem("Properties", nullptr, GetEditorState()->mShowRightPane))
             GetEditorState()->mShowRightPane = !GetEditorState()->mShowRightPane;
-        if (ImGui::MenuItem("Debug Log"))
+        if (ImGui::MenuItem("Debug Log", nullptr, GetEditorState()->mShowBottomPane))
             GetEditorState()->mShowBottomPane = !GetEditorState()->mShowBottomPane;
-        if (ImGui::MenuItem("Timeline"))
+        if (ImGui::MenuItem("Timeline", nullptr, GetEditorState()->mShowTimelinePanel))
             GetEditorState()->mShowTimelinePanel = !GetEditorState()->mShowTimelinePanel;
-        if (ImGui::MenuItem("3DS Preview"))
+        if (ImGui::MenuItem("3DS Preview", nullptr, GetEditorState()->mShow3DSPreview))
             GetEditorState()->mShow3DSPreview = !GetEditorState()->mShow3DSPreview;
-        if (ImGui::MenuItem("Game Preview"))
+        if (ImGui::MenuItem("Game Preview", nullptr, GetEditorState()->mShowGamePreview))
             GetEditorState()->mShowGamePreview = !GetEditorState()->mShowGamePreview;
-        if (ImGui::MenuItem("Node Graph"))
+        if (ImGui::MenuItem("Node Graph", nullptr, GetEditorState()->mShowNodeGraphPanel))
             GetEditorState()->mShowNodeGraphPanel = !GetEditorState()->mShowNodeGraphPanel;
-        if (ImGui::MenuItem("Animation Browser"))
+        if (ImGui::MenuItem("Animation Browser", nullptr, GetEditorState()->mShowAnimationBrowser))
             GetEditorState()->mShowAnimationBrowser = !GetEditorState()->mShowAnimationBrowser;
-        if (ImGui::MenuItem("Bone Mask Editor"))
+        if (ImGui::MenuItem("Bone Mask Editor", nullptr, GetEditorState()->mShowBoneMaskEditor))
             GetEditorState()->mShowBoneMaskEditor = !GetEditorState()->mShowBoneMaskEditor;
-        if (ImGui::MenuItem("Profiling"))
+        if (ImGui::MenuItem("Profiling", nullptr, GetEditorState()->mShowProfilingPanel))
             GetEditorState()->mShowProfilingPanel = !GetEditorState()->mShowProfilingPanel;
-        if (ImGui::MenuItem("CLI Terminal"))
+        if (ImGui::MenuItem("CLI Terminal", nullptr, GetTerminalPanel()->mVisible))
             GetTerminalPanel()->mVisible = !GetTerminalPanel()->mVisible;
 
         ImGui::Separator();

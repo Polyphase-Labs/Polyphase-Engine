@@ -5576,6 +5576,12 @@ static ImU32 sAltRowColor = 0;
 static void BeginAlternatingRows()
 {
     sAltRowIndex = 0;
+    ImVec4 themeAltRow;
+    if (CssThemeParser::GetRowAltBg(themeAltRow))
+    {
+        sAltRowColor = ImGui::ColorConvertFloat4ToU32(themeAltRow);
+        return;
+    }
     const auto& style = ImGui::GetStyle();
     ImVec4 windowBg = style.Colors[ImGuiCol_WindowBg];
     float luminance = windowBg.x * 0.299f + windowBg.y * 0.587f + windowBg.z * 0.114f;

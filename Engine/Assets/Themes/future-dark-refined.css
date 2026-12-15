@@ -1,0 +1,219 @@
+/* Future Dark with readable secondary text, visible row stripes, a marked
+   active tab and visible panel edges. Future Dark itself is unchanged. */
+
+style {
+    disabled-alpha: 0.45;
+    window-padding: 12px 12px;
+    window-rounding: 0px;
+    window-border-size: 1px;
+    window-min-size: 20px 20px;
+    window-title-align: 0.5px 0.5px;
+    child-rounding: 0px;
+    child-border-size: 1px;
+    popup-rounding: 0px;
+    popup-border-size: 1px;
+    frame-padding: 6px 6px;
+    frame-rounding: 0px;
+    frame-border-size: 0px;
+    item-spacing: 12px 6px;
+    item-inner-spacing: 6px 3px;
+    cell-padding: 12px 6px;
+    indent-spacing: 20px;
+    columns-min-spacing: 6px;
+    scrollbar-size: 12px;
+    scrollbar-rounding: 0px;
+    grab-min-size: 12px;
+    grab-rounding: 0px;
+    tab-rounding: 0px;
+    tab-border-size: 0px;
+    button-text-align: 0.5px 0.5px;
+    selectable-text-align: 0px 0px;
+}
+
+window {
+    background: #14161A;
+    child-background: #14161A;
+}
+
+popup {
+    background: #14161A;
+}
+
+border {
+    color: #2F343D;
+    shadow: #14161A;
+}
+
+text {
+    color: #FFFFFF;
+    disabled: #8E97AB;
+    selected-background: #3C3798;
+}
+
+frame {
+    background: #1E2226;
+}
+
+frame:hover {
+    background: #282B31;
+}
+
+frame:active {
+    background: #3C3798;
+}
+
+title {
+    background: #0C0E12;
+}
+
+title:active {
+    background: #0C0E12;
+}
+
+title:collapsed {
+    background: #14161A;
+}
+
+menubar {
+    background: #191B1F;
+}
+
+scrollbar {
+    background: #0C0E12;
+    grab: #2A2F36;
+}
+
+scrollbar:hover {
+    grab: #3A404B;
+}
+
+scrollbar:active {
+    grab: #2A2F36;
+}
+
+button {
+    background: #1E2226;
+}
+
+button:hover {
+    background: #322D8B;
+}
+
+button:active {
+    background: #3C3798;
+}
+
+header {
+    background: #1E2226;
+}
+
+header:hover {
+    background: #322D8B;
+}
+
+header:active {
+    background: #3C3798;
+}
+
+separator {
+    color: #2F343D;
+}
+
+separator:hover {
+    color: #2F343D;
+}
+
+separator:active {
+    color: #2F343D;
+}
+
+resize-grip {
+    background: #1E2226;
+}
+
+resize-grip:hover {
+    background: #322D8B;
+}
+
+resize-grip:active {
+    background: #3C3798;
+}
+
+tab {
+    background: #0C0E12;
+    color: #FFFFFF;
+}
+
+tab:hover {
+    background: #1E2226;
+}
+
+tab:active {
+    background: #14161A;
+    accent: #7F83FF;
+}
+
+tab:inactive {
+    color: #8E97AB;
+}
+
+tab:unfocused {
+    background: #0C0E12;
+}
+
+tab:unfocused-active {
+    background: #14161A;
+}
+
+checkbox {
+    checkmark: #7F83FF;
+}
+
+slider {
+    grab: #7F83FF;
+}
+
+slider:active {
+    grab: #898DFF;
+}
+
+plot {
+    lines: #8599B3;
+    histogram: #FF4A98;
+}
+
+plot:hover {
+    lines: #0AFAFA;
+    histogram: #FE79B2;
+}
+
+table {
+    header-background: #0C0E12;
+    border-strong: #2F343D;
+    border-light: #23272E;
+    row-background: #14161A;
+    row-background-alt: #1B1E23;
+}
+
+drag-drop {
+    target: #7F83FF;
+}
+
+nav {
+    highlight: #7F83FF;
+    windowing-highlight: #7F83FF;
+    windowing-dim: rgba(50, 45, 139, 0.50);
+}
+
+modal {
+    dim-background: rgba(50, 45, 139, 0.50);
+}
+
+/* Drawn over the row, so keep it translucent. */
+row:alternate {
+    background: rgba(255, 255, 255, 0.055);
+}
+
+panel-border { color: #2F343D; }
+panel-border:hover { color: #7F83FF; }
+dock-tabbar { background: #0C0E12; }

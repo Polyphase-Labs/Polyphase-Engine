@@ -113,6 +113,8 @@ button:active { background: #5E81AC; }
 | `tab` | `background` | Tab |
 | `tab:hover` | `background` | TabHovered |
 | `tab:active` | `background` | TabActive |
+| `tab:active` | `accent` | Thin line along the top of the active dock tab |
+| `tab:inactive` | `color` | Label text of dock tabs that are not active |
 | `tab:unfocused` | `background` | TabUnfocused |
 | `tab:unfocused-active` | `background` | TabUnfocusedActive |
 | `checkbox` | `checkmark` | CheckMark |
@@ -127,6 +129,7 @@ button:active { background: #5E81AC; }
 | `table` | `border-light` | TableBorderLight |
 | `table` | `row-background` | TableRowBg |
 | `table` | `row-background-alt` | TableRowBgAlt |
+| `row:alternate` | `background` | Stripe on every other row of the scene tree, inspector, asset lists and log. It is drawn over the row, so use a translucent colour such as `rgba(255, 255, 255, 0.05)` |
 | `drag-drop` | `target` | DragDropTarget |
 | `nav` | `highlight` | NavHighlight |
 | `nav` | `windowing-highlight` | NavWindowingHighlight |
@@ -245,4 +248,6 @@ slider { grab: #C0392B; }
 - CSS comments (`/* ... */` and `// ...`) are supported.
 - The `style` block is a custom extension, not standard CSS.
 - Theme files are stored in `AppData/Roaming/PolyphaseEditor/Preferences/Themes/` on Windows.
+- Themes shipped with the editor live in `Engine/Assets/Themes/`; the file name becomes the theme name (`future-dark-refined.css` is "Future Dark Refined").
+- `tab:active { accent }`, `tab:inactive { color }` and `row:alternate { background }` are read from the file but are not yet editable in the Theme Editor, so exporting from it drops them.
 - Use the "Reimport" button to update a custom theme from a new or edited CSS file.
