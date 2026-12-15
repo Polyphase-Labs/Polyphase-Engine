@@ -94,6 +94,7 @@
 #include "EditorImgui.h"
 #include "FileDropImport/FileDropImportModal.h"
 #include "EditorUIHookManager.h"
+#include "TutorialRecorder/UiAutomation.h"
 #include "SecondScreenPreview/SecondScreenPreview.h"
 #include "GamePreview/GamePreview.h"
 
@@ -1104,6 +1105,11 @@ bool Update()
         {
             sPostInputUpdateCallback();
         }
+#if EDITOR
+        // After the OS pump for the same reason as the callback above, and
+        // after it so a scripted pointer wins over /api/input's.
+        UiAutomation_InputTick();
+#endif
     }
 
     if (sEngineState.mQuit)
@@ -1480,6 +1486,11 @@ const OctGameHooks& GetOctHooks()
 const Clock* GetAppClock()
 {
     return &sClock;
+}
+
+void SetFixedDeltaTime(float seconds)
+{
+    sClock.SetFixedDelta(seconds);
 }
 
 bool IsShuttingDown()

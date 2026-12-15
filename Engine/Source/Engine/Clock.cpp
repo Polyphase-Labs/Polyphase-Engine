@@ -48,8 +48,21 @@ void Clock::Update()
 
         mPreviousTimeUs = mCurrentTimeUs;
 
-        mTimeSeconds = (mCurrentTimeUs - mStartTimeUs) / 1000000.0f;
+        if (mFixedDeltaSeconds > 0.0f)
+        {
+            // Carry the difference, so the time below moves by the fixed step
+            // now and stays continuous once the step is switched off.
+            mTimeOffsetSeconds += mFixedDeltaSeconds - mDeltaTimeSeconds;
+            mDeltaTimeSeconds = mFixedDeltaSeconds;
+        }
+
+        mTimeSeconds = (mCurrentTimeUs - mStartTimeUs) / 1000000.0f + mTimeOffsetSeconds;
     }
+}
+
+void Clock::SetFixedDelta(float seconds)
+{
+    mFixedDeltaSeconds = seconds > 0.0f ? seconds : 0.0f;
 }
 
 float Clock::DeltaTime() const

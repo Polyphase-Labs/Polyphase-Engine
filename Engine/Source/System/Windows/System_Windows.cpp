@@ -29,6 +29,7 @@
 #include "imgui.h"
 #include "backends/imgui_impl_win32.h"
 #include "EditorState.h"
+#include "TutorialRecorder/UiAutomation.h"
 #include <sys/stat.h>
 #include <string>
 #include <fstream>
@@ -55,7 +56,32 @@ static std::vector<std::string> gDroppedFiles;
 LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
 #if EDITOR
-    if (ImGui_ImplWin32_WndProcHandler(hWnd, uMsg, wParam, lParam))
+    // While a scripted pointer is driving the editor, the real mouse and
+    // keyboard reach neither ImGui nor the engine. Escape stops the script.
+    if (UiAutomation_OwnsInput())
+    {
+        const bool isMouse = (uMsg >= WM_MOUSEFIRST && uMsg <= WM_MOUSELAST) || uMsg == WM_MOUSELEAVE;
+        const bool isKey = (uMsg >= WM_KEYFIRST && uMsg <= WM_KEYLAST);
+        if (isKey && uMsg == WM_KEYDOWN && wParam == VK_ESCAPE)
+        {
+            UiAutomation_RequestAbort();
+        }
+        if (isMouse || isKey)
+        {
+            return 0;
+        }
+        if (uMsg == WM_INPUT)
+        {
+            return DefWindowProc(hWnd, uMsg, wParam, lParam);
+        }
+    }
+
+    // ImGui lets go of every held key when it hears the window lost focus,
+    // which would drop a modifier a script is holding. A script is often
+    // driven while the user is in another window, so ImGui isn't told.
+    const bool hideFocusLoss = (uMsg == WM_KILLFOCUS) && UiAutomation_OwnsInput();
+
+    if (!hideFocusLoss && ImGui_ImplWin32_WndProcHandler(hWnd, uMsg, wParam, lParam))
         return true;
 #endif
 

@@ -566,6 +566,7 @@ static void LogRequest(ControllerServer* server, const char* method, const char*
 // ---------------------------------------------------------------------------
 
 #include "ControllerServerGameRoutes.inl"
+#include "ControllerServerUiRoutes.inl"
 #include "ControllerServerWorldRoutes.inl"
 #include "ControllerServerGuide.inl"
 #include "ControllerServerMcp.inl"
@@ -575,6 +576,7 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
     ControllerApp& app = *static_cast<ControllerApp*>(appPtr);
 
     RegisterGameRoutes(app, server);
+    RegisterUiRoutes(app, server);
     RegisterWorldRoutes(app, server);
     RegisterGuideRoutes(app, server);
     RegisterMcpRoutes(app, server);

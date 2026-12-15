@@ -47,6 +47,9 @@ enum class EditorAction : int32_t
     // ----- Play-In-Editor -----
     PIE_Toggle,
 
+    // ----- Recording -----
+    Record_Toggle,
+
     // ----- Camera (Pilot Mode) -----
     Camera_Forward,
     Camera_Back,

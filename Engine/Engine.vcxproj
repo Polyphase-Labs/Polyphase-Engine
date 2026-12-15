@@ -1045,6 +1045,13 @@
     <ClCompile Include="Source\Editor\NodeGraph\NodeGraphPanel.cpp" />
     <ClCompile Include="Source\Editor\Profiling\ProfilingWindow.cpp" />
     <ClCompile Include="Source\Editor\InputTester\InputTesterPanel.cpp" />
+    <ClCompile Include="Source\Editor\TutorialRecorder\UiAutomation.cpp" />
+    <ClCompile Include="Source\Editor\TutorialRecorder\VideoRecorder.cpp" />
+    <ClCompile Include="Source\Editor\TutorialRecorder\TutorialScript.cpp" />
+    <ClCompile Include="Source\Editor\TutorialRecorder\TutorialPlayer.cpp" />
+    <ClCompile Include="Source\Editor\TutorialRecorder\TutorialAuthor.cpp" />
+    <ClCompile Include="Source\Editor\TutorialRecorder\TutorialRecorderPanel.cpp" />
+    <ClCompile Include="Source\Editor\Preferences\External\RecordingModule.cpp" />
     <ClCompile Include="Source\Editor\SpriteAnimationEditor\SpriteAnimationAtlasEditor.cpp" />
     <ClCompile Include="Source\Editor\InputPromptEditor\InputCaptureModal.cpp" />
     <ClCompile Include="Source\Editor\InputPromptEditor\InputPromptMapInspector.cpp" />
@@ -1650,6 +1657,13 @@
     <ClInclude Include="Source\Editor\NodeGraph\NodeGraphPanel.h" />
     <ClInclude Include="Source\Editor\Profiling\ProfilingWindow.h" />
     <ClInclude Include="Source\Editor\InputTester\InputTesterPanel.h" />
+    <ClInclude Include="Source\Editor\TutorialRecorder\UiAutomation.h" />
+    <ClInclude Include="Source\Editor\TutorialRecorder\VideoRecorder.h" />
+    <ClInclude Include="Source\Editor\TutorialRecorder\TutorialScript.h" />
+    <ClInclude Include="Source\Editor\TutorialRecorder\TutorialPlayer.h" />
+    <ClInclude Include="Source\Editor\TutorialRecorder\TutorialAuthor.h" />
+    <ClInclude Include="Source\Editor\TutorialRecorder\TutorialRecorderPanel.h" />
+    <ClInclude Include="Source\Editor\Preferences\External\RecordingModule.h" />
     <ClInclude Include="Source\Editor\SpriteAnimationEditor\SpriteAnimationAtlasEditor.h" />
     <ClInclude Include="Source\Editor\InputPromptEditor\InputCaptureModal.h" />
     <ClInclude Include="Source\Editor\InputPromptEditor\InputPromptMapInspector.h" />

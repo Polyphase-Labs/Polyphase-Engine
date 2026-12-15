@@ -27,6 +27,7 @@
 #if EDITOR
 #include "imgui.h"
 #include "imgui_impl_mac.h"
+#include "TutorialRecorder/UiAutomation.h"
 #endif
 
 #import <Cocoa/Cocoa.h>
@@ -644,6 +645,34 @@ void SYS_Update()
             // what drives the ImGui text input responder), then ImGui. The
             // ImGui handler has to run last so it can tell whether the
             // responder produced any characters for this event.
+#if EDITOR
+            // While a scripted pointer is driving the editor, the real mouse
+            // and keyboard reach neither ImGui nor the engine. Escape stops
+            // the script. Mouse events still go to Cocoa so the title bar
+            // works; key events don't, or the responder would type them.
+            if (UiAutomation_OwnsInput())
+            {
+                const NSEventType type = event.type;
+                const bool isKey = (type == NSEventTypeKeyDown || type == NSEventTypeKeyUp || type == NSEventTypeFlagsChanged);
+                const bool isMouse =
+                    (type == NSEventTypeMouseMoved || type == NSEventTypeScrollWheel ||
+                     type == NSEventTypeLeftMouseDown || type == NSEventTypeLeftMouseUp || type == NSEventTypeLeftMouseDragged ||
+                     type == NSEventTypeRightMouseDown || type == NSEventTypeRightMouseUp || type == NSEventTypeRightMouseDragged ||
+                     type == NSEventTypeOtherMouseDown || type == NSEventTypeOtherMouseUp || type == NSEventTypeOtherMouseDragged);
+                if (type == NSEventTypeKeyDown && (int32_t)[event keyCode] == POLYPHASE_KEY_ESCAPE)
+                {
+                    UiAutomation_RequestAbort();
+                }
+                if (isMouse)
+                {
+                    [NSApp sendEvent:event];
+                }
+                if (isKey || isMouse)
+                {
+                    continue;
+                }
+            }
+#endif
             HandleNSEvent(event);
             [NSApp sendEvent:event];
 #if EDITOR

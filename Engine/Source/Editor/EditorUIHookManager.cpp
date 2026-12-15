@@ -17,6 +17,7 @@
 #include "Packaging/BuiltInBuildTargets.h"
 #include "System/System.h"
 #include "ActionManager.h"
+#include "TutorialRecorder/UiAutomation.h"
 
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -2332,12 +2333,20 @@ namespace
     NodeMenuCaptureState sNodeMenuCapture;
 }
 
-void ImGuiTestEngineHook_ItemAdd(ImGuiContext*, ImGuiID, const ImRect&, const ImGuiLastItemData*) {}
+// The hooks have two readers: the Add Node probe below, and UiAutomation's
+// registry of everything on screen, which ignores the probe's window itself.
+void ImGuiTestEngineHook_ItemAdd(ImGuiContext* ctx, ImGuiID id, const ImRect& bb, const ImGuiLastItemData* itemData)
+{
+    UiAutomation::Get()->OnItemAdd(ctx, id, bb, itemData);
+}
+
 void ImGuiTestEngineHook_Log(ImGuiContext*, const char*, ...) {}
 const char* ImGuiTestEngine_FindItemDebugLabel(ImGuiContext*, ImGuiID) { return nullptr; }
 
 void ImGuiTestEngineHook_ItemInfo(ImGuiContext* ctx, ImGuiID id, const char* label, ImGuiItemStatusFlags flags)
 {
+    UiAutomation::Get()->OnItemInfo(ctx, id, label, (uint32_t)flags);
+
     if (sNodeMenuCapture.mOut == nullptr || ctx != ImGui::GetCurrentContext() || label == nullptr)
         return;
 

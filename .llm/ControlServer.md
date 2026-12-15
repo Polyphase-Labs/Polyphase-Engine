@@ -59,7 +59,7 @@ Singleton: `NetworkModule::Get()`. Registered as root module in `PreferencesMana
 
 ## Request Guard
 
-`ControllerRequestGuard` (`ControllerServerApp.h`) runs before every route, addon routes included. It answers 403 to anything with an `Origin` header, because a web page can POST to localhost without a preflight and the server can run Lua. On loopback it also checks `Host`, which stops DNS rebinding. With no project open, only `/mcp`, `/api/guide`, `/api/project*`, `/api/types*`, `/api/log`, `/api/preferences` and `/api/screenshot/editor` work.
+`ControllerRequestGuard` (`ControllerServerApp.h`) runs before every route, addon routes included. It answers 403 to anything with an `Origin` header, because a web page can POST to localhost without a preflight and the server can run Lua. On loopback it also checks `Host`, which stops DNS rebinding. With no project open, only `/mcp`, `/api/guide`, `/api/project*`, `/api/types*`, `/api/log`, `/api/preferences`, `/api/screenshot/editor`, `/api/ui/*`, `/api/record/*` and `/api/tutorial/*` work.
 
 ## Simulated Input Timing
 
@@ -146,6 +146,45 @@ The open scene stays open across a scene import.
 | POST, GET | `/api/build`, `/api/build/status` | `{platform}` or `{target}`, then poll. Without a prebuilt `Release/Polyphase.exe` this compiles the engine |
 
 `POST /api/nodes` also takes `scene` (place a saved scene as a linked instance), `position`, `rotation` and `scale`, and defaults `parent` to the scene root. Nodes can be addressed as `uuid:<id>` as well as by name. Property JSON carries `typeName`, `displayName`, `category`, `tooltip`, `isArray`, `minCount`, `maxCount` and `enum`, which is what the inspector draws from GatherProperties. Node reference properties read and write as the node's name.
+
+### Editor UI (ControllerServerUiRoutes.inl)
+Drives the editor's own interface through a synthetic cursor (`TutorialRecorder/UiAutomation`). `/api/input` feeds the game; this feeds ImGui and the engine input state together, so panels, menus, gizmos and the viewports all respond.
+
+| Method | Path | Action |
+|--------|------|--------|
+| GET | `/api/ui/items` | What is on screen: `id`, `label`, `window`, `rect` `[x,y,w,h]` in window pixels, plus `checked`, `open`, `disabled` where they apply. Query: `label`, `window` (substring), `all=1` to add windows and items that are `clipped` or `covered` |
+| POST | `/api/ui/actions` | `{actions:[...], wait, hold}`. Loopback only |
+| GET | `/api/ui/status` | `busy`, `queued`, `completed`, `ownsInput`, `error`, `cursor`, and `imgui`: hovered, focused and active window, mouse position and button, open popup count |
+| GET | `/api/ui/trace` | The last 240 frames a script had the pointer, a line each: position, buttons, hovered and focused window, popups. For a click that reached its target and did nothing; polling `status` every frame instead changes the timing being looked at |
+| POST | `/api/ui/release` | Stop the queue, hand input back, hide the cursor |
+
+Actions run in order: `click`, `doubleClick`, `rightClick`, `move`, `waitFor` (`target`; `click` also takes `button`, `count`), `drag` (`from`, `to`), `scroll` (`delta`, `target`), `type` (`text`), `key` (`key`, `ctrl`, `shift`, `alt`), `wait` (`seconds`), `menu` (`path`, `"View/Panels/Input Tester"` or an array). A target is a label, `[x, y]`, or `{label, window, index, partial, id}`. Labels match whole, without their icon glyph, case ignored; `partial: true` lets the label be part of the item's. Two matches is an error naming the windows, unless one is in a popup. A label target waits up to `timeout` seconds (default 3) to appear. One failure drops the rest of the queue.
+
+The request stays open until the actions finish or `wait` seconds pass (default 15, 0 returns at once). While actions run, and for `hold` seconds after (default 2), the real mouse and keyboard are shut out so they can't close a menu between requests; Escape stops the queue. Works with no project open. The registry behind `items` only fills while it is being asked for, and a row a list clipper skipped isn't in it until scrolled into view. Native file dialogs are OS windows and can't be driven.
+
+### Recording (ControllerServerUiRoutes.inl)
+Records the editor window to a video (`TutorialRecorder/VideoRecorder`): the interface and the synthetic cursor are in it, sound is not.
+
+| Method | Path | Action |
+|--------|------|--------|
+| POST | `/api/record/start` | `{path}` for the output file, or nothing for a dated file in the recordings folder. Loopback only |
+| POST | `/api/record/stop` | Returns at once; the file is still being finished |
+| GET | `/api/record/status` | `recording`, `finishing`, `path`, `usingFfmpeg`, `width`, `height`, `frameRate`, `frames`, `dropped`, `seconds`, `error` |
+
+Format (MP4 H.264, WebM VP9, PNG sequence), frame rate, quality, output folder and the ffmpeg path are the user's, in Preferences > External > Recording; a `path` here should carry the matching extension. Frames are read back from the swapchain in `VulkanContext::EndFrame` and piped raw to an ffmpeg child process, so the engine links no encoder. Without ffmpeg it writes a PNG sequence, slowly. The video is the size the window had at `start`; a resize mid-recording is cropped or padded to it. It runs in real time at a fixed frame rate: late frames repeat, early ones are skipped. The file is ready when `finishing` goes false. Vulkan only; nothing renders under `-serve`. In the editor: Tools > Recorder, or Ctrl+Alt+R.
+
+### Tutorial Scripts (ControllerServerUiRoutes.inl)
+A whole scripted walkthrough, played by `TutorialRecorder/TutorialPlayer` and optionally rendered to video.
+
+| Method | Path | Action |
+|--------|------|--------|
+| POST | `/api/tutorial/run` | A script as the body, or `{file}` for one on disk. Returns once started. Loopback only |
+| GET | `/api/tutorial/status` | `running`, `recording`, `name`, `done`, `total`, `seconds`, `error`; when over, `video`, `captions`, `chapters`, `finishing` |
+| POST | `/api/tutorial/stop` | Stop it; the video so far is still finished |
+
+A script is `{name, record, output, steps:[...]}`. Steps are the `/api/ui/actions` actions plus `caption` (`text`, `seconds`, `wait`; empty text clears it), `highlight` (`target`, `seconds`, `wait`), `chapter` (`title`), `select` (`nodes` or `node`), `openScene` (`name`), `play` (`action` start or stop) and `camera` (`position`, `rotation`, `lookAt`, `seconds`: eases the editor camera). One parser, `TutorialScript.cpp`, serves this route, `/api/ui/actions` and script files; its header lists every step. `Tools/TutorialScripts/EditorTour.json` is a worked example that runs from the startup screen.
+
+With `record: true` the engine clock is stepped by one video frame per rendered frame (`Clock::SetFixedDelta`) and the recorder takes every frame, waiting for the encoder rather than dropping one, so the same script gives the same video on any machine. Captions go to a `.srt` beside the video and chapters to a `.chapters.txt` (`MM:SS Title` per line), both in video time. A step that fails ends the run and is reported in `error`; the video up to that point is kept. Also in the editor under Tools > Recorder > Run Script.
 
 ### Editors (ControllerServerWorldRoutes.inl)
 | Method | Path | Action |

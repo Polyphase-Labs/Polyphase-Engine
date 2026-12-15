@@ -116,6 +116,10 @@ void FrameStep();
 // replace what the real mouse did this frame.
 void SetPostInputUpdateCallback(void (*callback)());
 
+// Step the app clock by a fixed amount per frame, 0 to follow real time again.
+// See Clock::SetFixedDelta. Read it back with GetAppClock()->GetFixedDelta().
+void SetFixedDeltaTime(float seconds);
+
 void SetTimeDilation(float timeDilation);
 float GetTimeDilation();
 

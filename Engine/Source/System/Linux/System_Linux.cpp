@@ -34,6 +34,7 @@
 #if EDITOR
 #include "imgui.h"
 #include "imgui_impl_xcb.h"
+#include "TutorialRecorder/UiAutomation.h"
 #endif
 
 extern bool gWarpCursor;
@@ -162,6 +163,22 @@ void HandleXcbEvent(xcb_generic_event_t* event)
     SystemState& system = engine.mSystem;
 
 #if EDITOR
+    // While a scripted pointer is driving the editor, the real mouse and
+    // keyboard reach neither ImGui nor the engine. Escape stops the script.
+    if (UiAutomation_OwnsInput())
+    {
+        const uint8_t type = event->response_type & 0x7f;
+        if (type == XCB_KEY_PRESS && ((const xcb_key_press_event_t*)event)->detail == POLYPHASE_KEY_ESCAPE)
+        {
+            UiAutomation_RequestAbort();
+        }
+        if (type == XCB_KEY_PRESS || type == XCB_KEY_RELEASE || type == XCB_BUTTON_PRESS ||
+            type == XCB_BUTTON_RELEASE || type == XCB_MOTION_NOTIFY)
+        {
+            return;
+        }
+    }
+
     if (ImGui_ImplXcb_EventHandler(event))
         return;
 #endif

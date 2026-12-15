@@ -41,6 +41,7 @@
 #include "Hotkeys/EditorHotkeysWindow.h"
 #include "Hotkeys/EditorHotkeyMap.h"
 #include "Hotkeys/EditorAction.h"
+#include "TutorialRecorder/VideoRecorder.h"
 #include "PlayerInputEditor.h"
 #include "PlayerInputDebugger.h"
 #include "ThemeEditor/ThemeEditorWindow.h"
@@ -1081,6 +1082,20 @@ static void DrawToolsMenu()
     if (ImGui::MenuItem("Texture Atlas Viewer"))
     {
         GetEditorState()->mShowTextureAtlasViewer = !GetEditorState()->mShowTextureAtlasViewer;
+    }
+
+    if (ImGui::MenuItem("Recorder", nullptr, GetEditorState()->mShowRecorderPanel))
+    {
+        GetEditorState()->mShowRecorderPanel = !GetEditorState()->mShowRecorderPanel;
+    }
+    {
+        VideoRecorder* recorder = VideoRecorder::Get();
+        const std::string recordKey = EditorHotkeyMap::BindingToDisplayString(
+            EditorHotkeyMap::Get()->GetBinding(EditorAction::Record_Toggle));
+        if (ImGui::MenuItem(recorder->IsRecording() ? "Stop Recording" : "Start Recording", recordKey.c_str(), false, !recorder->IsFinishing()))
+        {
+            recorder->Toggle();
+        }
     }
 
     ImGui::Separator();

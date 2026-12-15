@@ -216,6 +216,9 @@
     <Filter Include="Source Files\Editor\InputTester">
       <UniqueIdentifier>{c7bd1bd9-0aad-4896-cf67-fc1f687f6353}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\Editor\TutorialRecorder">
+      <UniqueIdentifier>{4e1f7a52-9c3b-4d68-a1e5-27b0c8f3d914}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files\Editor\TextureAtlas">
       <UniqueIdentifier>{d7bc1bd9-a00d-4896-cf67-gc1f687f6353}</UniqueIdentifier>
     </Filter>
@@ -1819,6 +1822,27 @@
     </ClCompile>
     <ClCompile Include="Source\Editor\InputTester\InputTesterPanel.cpp">
       <Filter>Source Files\Editor\InputTester</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\TutorialRecorder\UiAutomation.cpp">
+      <Filter>Source Files\Editor\TutorialRecorder</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\TutorialRecorder\VideoRecorder.cpp">
+      <Filter>Source Files\Editor\TutorialRecorder</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\TutorialRecorder\TutorialScript.cpp">
+      <Filter>Source Files\Editor\TutorialRecorder</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\TutorialRecorder\TutorialPlayer.cpp">
+      <Filter>Source Files\Editor\TutorialRecorder</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\TutorialRecorder\TutorialAuthor.cpp">
+      <Filter>Source Files\Editor\TutorialRecorder</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\TutorialRecorder\TutorialRecorderPanel.cpp">
+      <Filter>Source Files\Editor\TutorialRecorder</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Preferences\External\RecordingModule.cpp">
+      <Filter>Source Files\Editor\Preferences</Filter>
     </ClCompile>
     <ClCompile Include="Source\Editor\TextureAtlas\TextureAtlasViewer.cpp">
       <Filter>Source Files\Editor\TextureAtlas</Filter>
@@ -3491,6 +3515,27 @@
     </ClInclude>
     <ClInclude Include="Source\Editor\InputTester\InputTesterPanel.h">
       <Filter>Source Files\Editor\InputTester</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\TutorialRecorder\UiAutomation.h">
+      <Filter>Source Files\Editor\TutorialRecorder</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\TutorialRecorder\VideoRecorder.h">
+      <Filter>Source Files\Editor\TutorialRecorder</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\TutorialRecorder\TutorialScript.h">
+      <Filter>Source Files\Editor\TutorialRecorder</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\TutorialRecorder\TutorialPlayer.h">
+      <Filter>Source Files\Editor\TutorialRecorder</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\TutorialRecorder\TutorialAuthor.h">
+      <Filter>Source Files\Editor\TutorialRecorder</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\TutorialRecorder\TutorialRecorderPanel.h">
+      <Filter>Source Files\Editor\TutorialRecorder</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\Preferences\External\RecordingModule.h">
+      <Filter>Source Files\Editor\Preferences</Filter>
     </ClInclude>
     <ClInclude Include="Source\Editor\TextureAtlas\TextureAtlasViewer.h">
       <Filter>Source Files\Editor\TextureAtlas</Filter>

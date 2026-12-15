@@ -18,6 +18,7 @@
 #include "External/LaunchersModule.h"
 #include "External/EditorsModule.h"
 #include "External/CliModule.h"
+#include "External/RecordingModule.h"
 #include "Packaging/PackagingModule.h"
 #include "Packaging/DockerModule.h"
 #include "Network/NetworkModule.h"
@@ -53,6 +54,7 @@ void PreferencesManager::Create()
     external->AddSubModule(new LaunchersModule());
     external->AddSubModule(new EditorsModule());
     external->AddSubModule(new CliModule());
+    external->AddSubModule(new RecordingModule());
     sInstance->RegisterModule(external);
 
     // Packaging module with sub-modules

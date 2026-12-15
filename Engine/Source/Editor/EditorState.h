@@ -395,6 +395,9 @@ struct EditorState
     // Input Tester Panel state
     bool mShowInputTesterPanel = false;
 
+    // Recorder panel (Tools > Recorder)
+    bool mShowRecorderPanel = false;
+
     // Texture Atlas Viewer state
     bool mShowTextureAtlasViewer = false;
 

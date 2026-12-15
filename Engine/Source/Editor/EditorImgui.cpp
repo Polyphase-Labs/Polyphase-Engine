@@ -144,6 +144,13 @@
 #include "ScriptCreator/ScriptCreatorDialog.h"
 #include "CharacterCreator/CharacterCreatorDialog.h"
 #include "ControllerServer/ControllerServer.h"
+#include "Clock.h"
+#include "TutorialRecorder/UiAutomation.h"
+#include "TutorialRecorder/TutorialPlayer.h"
+#include "TutorialRecorder/TutorialAuthor.h"
+#include "TutorialRecorder/VideoRecorder.h"
+#include "TutorialRecorder/TutorialRecorderPanel.h"
+#include "Preferences/External/RecordingModule.h"
 #include "Preferences/Network/NetworkModule.h"
 #include "AutoUpdater/AutoUpdater.h"
 #include "AutoUpdater/AutoUpdaterWindow.h"
@@ -886,6 +893,24 @@ static void DrawDockspace()
         }
         GetEditorState()->mShowInputTesterPanel =
             testerOpen && GetEditorState()->mShowInputTesterPanel;
+    }
+    {
+        // Out of the picture while recording, unless the user wants it in.
+        RecordingModule* recordingPrefs = RecordingModule::Get();
+        const bool hideForRecording = VideoRecorder::Get()->IsRecording() &&
+            (recordingPrefs == nullptr || recordingPrefs->mHidePanelWhileRecording);
+
+        bool recorderOpen = GetEditorState()->mShowRecorderPanel;
+        if (recorderOpen && !hideForRecording)
+        {
+            if (ImGui::BeginDock(ICON_IX_VIDEO_CAMERA_FILLED "  Recorder", &recorderOpen, 0))
+            {
+                GetTutorialRecorderPanel()->DrawContent();
+            }
+            ImGui::EndDock();
+        }
+        GetEditorState()->mShowRecorderPanel =
+            recorderOpen && GetEditorState()->mShowRecorderPanel;
     }
     ImGui::PopStyleColor();
 
@@ -15400,7 +15425,17 @@ void EditorImguiDraw()
     io.DisplaySize = ImVec2(engState->mWindowWidth / interfaceScale, engState->mWindowHeight / interfaceScale);
     io.DisplayFramebufferScale = ImVec2(interfaceScale, interfaceScale);
 
+    UiAutomation::Get()->BeginFrame();
+
+    // The Win32 backend times frames itself. When the engine clock is being
+    // stepped (rendering a tutorial to video), ImGui's animations step with it.
+    if (GetAppClock()->GetFixedDelta() > 0.0f)
+    {
+        io.DeltaTime = GetAppClock()->GetFixedDelta();
+    }
+
     ImGui::NewFrame();
+    TutorialAuthor::Get()->CaptureTyping();
     ImGuizmo::BeginFrame();
 
     if (EditorIsInterfaceVisible())
@@ -17131,6 +17166,14 @@ void EditorImguiDraw()
         }
     }
 
+    VideoRecorder::Get()->Update();
+    TutorialPlayer::Get()->Update();
+    // After every panel has drawn, so the registry it reads is this frame's.
+    TutorialAuthor::Get()->Update();
+
+    // Last, so the synthetic cursor sits over everything else in the frame.
+    UiAutomation::Get()->DrawOverlay();
+
     if (ControllerServer::Get())
     {
         ControllerServer::Get()->Tick();
@@ -17173,6 +17216,9 @@ void EditorImguiPreShutdown()
         StampDockLayoutVersion();
         ImGui::GetIO().IniFilename = nullptr;
     }
+    // A recording in progress gets its file finished rather than cut off, and
+    // lets go of the renderer's frame capture before the renderer goes.
+    VideoRecorder::Get()->Shutdown();
     GetScriptEditorWindow()->Shutdown();
     GetTerminalPanel()->Shutdown();
     GetLuaDebuggerPanel()->Shutdown();

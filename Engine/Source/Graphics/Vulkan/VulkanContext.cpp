@@ -246,6 +246,8 @@ void VulkanContext::Destroy()
 #if EDITOR
     ImGui_ImplVulkan_Shutdown();
     vkDestroyDescriptorPool(mDevice, mImguiDescriptorPool, nullptr);
+    mFrameCaptureCallback = nullptr;
+    DestroyFrameCapture();
 #endif
 
     DestroyMisc();
@@ -358,9 +360,116 @@ void VulkanContext::BeginFrame()
 #endif
 }
 
+#if EDITOR
+void VulkanContext::SetFrameCaptureCallback(FrameCaptureCallback callback)
+{
+    mFrameCaptureCallback = std::move(callback);
+    if (!mFrameCaptureCallback)
+    {
+        // Copies already recorded would land with nobody to take them.
+        for (uint32_t i = 0; i < MAX_FRAMES; ++i)
+        {
+            mFrameCapturePending[i] = false;
+        }
+    }
+}
+
+// Last thing in the frame's command buffer: every pass, ImGui included, has
+// drawn and left the swapchain image in PRESENT_SRC.
+void VulkanContext::RecordFrameCapture(VkCommandBuffer cb)
+{
+    if (!mFrameCaptureCallback || !mSwapchainReadable)
+        return;
+
+    const uint32_t width = mSwapchainExtent.width;
+    const uint32_t height = mSwapchainExtent.height;
+    if (width == 0 || height == 0 || mSwapchainImageIndex >= mSwapchainImages.size())
+        return;
+
+    // This slot's previous copy was delivered when its fence was waited on,
+    // before the slot came round again, so the buffer is free to replace.
+    const size_t size = (size_t)width * height * 4;
+    Buffer*& buffer = mFrameCaptureBuffers[mFrameIndex];
+    if (buffer == nullptr || buffer->GetSize() != size)
+    {
+        if (buffer != nullptr)
+        {
+            mDestroyQueue.Destroy(buffer);
+        }
+        buffer = new Buffer(BufferType::Transfer, size, "Frame Capture");
+    }
+
+    VkImage image = mSwapchainImages[mSwapchainImageIndex];
+
+    TransitionImageLayout(image, mSwapchainImageFormat,
+                          VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 1, 1, cb);
+
+    VkBufferImageCopy region = {};
+    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.layerCount = 1;
+    region.imageExtent = { width, height, 1 };
+    vkCmdCopyImageToBuffer(cb, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer->Get(), 1, &region);
+
+    TransitionImageLayout(image, mSwapchainImageFormat,
+                          VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 1, 1, cb);
+
+    mFrameCaptureWidth[mFrameIndex] = width;
+    mFrameCaptureHeight[mFrameIndex] = height;
+    mFrameCapturePending[mFrameIndex] = true;
+
+    switch (mSwapchainImageFormat)
+    {
+    case VK_FORMAT_B8G8R8A8_UNORM:
+    case VK_FORMAT_B8G8R8A8_SRGB:
+        mFrameCaptureBgra[mFrameIndex] = true;
+        break;
+    default:
+        mFrameCaptureBgra[mFrameIndex] = false;
+        break;
+    }
+}
+
+// Call once the slot's fence has signalled.
+void VulkanContext::DeliverFrameCapture(uint32_t frameIndex)
+{
+    if (!mFrameCapturePending[frameIndex])
+        return;
+
+    mFrameCapturePending[frameIndex] = false;
+
+    Buffer* buffer = mFrameCaptureBuffers[frameIndex];
+    if (buffer == nullptr || !mFrameCaptureCallback)
+        return;
+
+    const uint8_t* pixels = static_cast<const uint8_t*>(buffer->Map());
+    if (pixels != nullptr)
+    {
+        mFrameCaptureCallback(pixels, mFrameCaptureWidth[frameIndex], mFrameCaptureHeight[frameIndex], mFrameCaptureBgra[frameIndex]);
+        buffer->Unmap();
+    }
+}
+
+void VulkanContext::DestroyFrameCapture()
+{
+    for (uint32_t i = 0; i < MAX_FRAMES; ++i)
+    {
+        if (mFrameCaptureBuffers[i] != nullptr)
+        {
+            mDestroyQueue.Destroy(mFrameCaptureBuffers[i]);
+            mFrameCaptureBuffers[i] = nullptr;
+        }
+        mFrameCapturePending[i] = false;
+    }
+}
+#endif
+
 void VulkanContext::EndFrame()
 {
     VkCommandBuffer cb = GetCommandBuffer();
+
+#if EDITOR
+    RecordFrameCapture(cb);
+#endif
 
     if (vkEndCommandBuffer(cb) != VK_SUCCESS)
     {
@@ -435,6 +544,11 @@ void VulkanContext::EndFrame()
     // Ensure this command buffer has finished executing on the GPU
     vkWaitForFences(mDevice, 1, &mWaitFences[nextFrameIndex], VK_TRUE, UINT64_MAX);
     vkResetFences(mDevice, 1, &mWaitFences[nextFrameIndex]);
+
+#if EDITOR
+    // That slot's command buffer has run, so the frame it copied out is whole.
+    DeliverFrameCapture(nextFrameIndex);
+#endif
 
     // Destroy anything that was queued from two frames ago.
     // It should be safe if we waited to acquire the swapchain image.
@@ -974,6 +1088,16 @@ void VulkanContext::CreateSwapchain()
     ciSwapchain.imageExtent = extent;
     ciSwapchain.imageArrayLayers = 1;
     ciSwapchain.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+
+#if EDITOR
+    // Reading the swapchain back (frame capture, editor screenshots) needs it
+    // to be a transfer source, which a surface doesn't have to allow.
+    mSwapchainReadable = (swapChainSupport.capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
+    if (mSwapchainReadable)
+    {
+        ciSwapchain.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    }
+#endif
 
     QueueFamilyIndices indices = FindQueueFamilies(mPhysicalDevice);
     uint32_t queueFamilyIndices[] = { (uint32_t)indices.mGraphicsFamily, (uint32_t)indices.mPresentFamily };

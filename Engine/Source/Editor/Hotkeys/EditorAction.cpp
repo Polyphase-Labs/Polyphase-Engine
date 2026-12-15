@@ -69,6 +69,9 @@ static const EditorActionInfo sActionMetadata[(int32_t)EditorAction::Count] =
     // ----- Play-In-Editor -----
     { "Toggle Play in Editor","PIE",    "Start Play-In-Editor (PIE safety keys F8/Esc/F10/Alt+P stay fixed during PIE)", "PIE_Toggle", KB(POLYPHASE_KEY_P, false, false, true) },
 
+    // ----- Recording -----
+    { "Start / Stop Recording", "Recording", "Record the editor window to a video file. Works during Play-In-Editor too", "Record_Toggle", KB(POLYPHASE_KEY_R, true, false, true) },
+
     // ----- Camera (Pilot Mode) -----
     { "Camera: Forward",      "Camera", "Move the editor camera forward (pilot mode)", "Camera_Forward", KB(POLYPHASE_KEY_W) },
     { "Camera: Back",         "Camera", "Move the editor camera back (pilot mode)",    "Camera_Back",    KB(POLYPHASE_KEY_S) },

@@ -32,7 +32,7 @@ struct ControllerRequestGuard
     static bool WorksWithoutProject(const std::string& url)
     {
         return url == "/mcp" || url == "/api/guide" || url.rfind("/api/project", 0) == 0 || url.rfind("/api/types", 0) == 0 || url == "/api/log"
-            || url == "/api/preferences" || url == "/api/screenshot/editor";
+            || url == "/api/preferences" || url == "/api/screenshot/editor" || url.rfind("/api/ui/", 0) == 0 || url.rfind("/api/record/", 0) == 0 || url.rfind("/api/tutorial/", 0) == 0;
     }
 
     static bool IsLoopbackHost(const std::string& hostHeader)

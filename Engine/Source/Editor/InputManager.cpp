@@ -5,6 +5,7 @@
 #include "InputDevices.h"
 #include "EditorUtils.h"
 #include "EditorState.h"
+#include "TutorialRecorder/VideoRecorder.h"
 #include "Renderer.h"
 #include "Viewport3d.h"
 #include "Viewport2d.h"
@@ -76,6 +77,14 @@ void InputManager::UpdateHotkeys()
     const bool textFieldActive = ImGui::GetIO().WantTextInput;
 
     bool popupOpen = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+
+    // Ahead of the PIE and popup gates: a recording has to be stoppable from
+    // wherever it was started, with a menu open or the game running.
+    if (!textFieldActive && EditorHotkeyMap::Get()->IsActionJustTriggered(EditorAction::Record_Toggle))
+    {
+        VideoRecorder::Get()->Toggle();
+        EditorHotkeyMap::Get()->ConsumeBindingKey(EditorAction::Record_Toggle);
+    }
 
     if (GetEditorState()->mPlayInEditor)
     {

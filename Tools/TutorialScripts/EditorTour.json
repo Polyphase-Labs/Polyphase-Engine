@@ -1,0 +1,30 @@
+{
+  "name": "Editor Tour",
+  "record": true,
+  "steps": [
+    { "type": "chapter", "title": "The project window" },
+    { "type": "caption", "text": "When the editor starts, the Project Select window lists your recent projects." },
+    { "type": "highlight", "target": "Recent Projects", "seconds": 2.5, "wait": true },
+
+    { "type": "caption", "text": "Create New starts a project from scratch." },
+    { "type": "click", "target": "Create New" },
+    { "type": "highlight", "target": "Create Project", "seconds": 2.5, "wait": true },
+    { "type": "click", "target": "Recent Projects" },
+
+    { "type": "chapter", "title": "Menus" },
+    { "type": "caption", "text": "Every panel can be opened from View > Panels." },
+    { "type": "menu", "path": "View/Panels" },
+    { "type": "wait", "seconds": 2 },
+    { "type": "click", "target": { "label": "View", "window": "MainMenuBar" } },
+
+    { "type": "chapter", "title": "The scene" },
+    { "type": "caption", "text": "Selecting a node shows its settings in the Properties panel." },
+    { "type": "select", "node": "Left Mesh 1" },
+    { "type": "highlight", "target": "Properties", "seconds": 2.5, "wait": true },
+
+    { "type": "caption", "text": "The editor camera can be moved from a script too." },
+    { "type": "camera", "position": [6, 4, 8], "lookAt": [0, 0, 0], "seconds": 2.5 },
+
+    { "type": "caption", "text": "That is the tour.", "seconds": 2, "wait": true }
+  ]
+}

@@ -4,6 +4,7 @@
 
 #include <vulkan/vulkan.h>
 #include <stb_image.h>
+#include <functional>
 
 #include "VulkanUtils.h"
 #include "MultiBuffer.h"
@@ -376,6 +377,28 @@ private:
 
     Image* mHitCheckImage = nullptr;
     Buffer* mHitCheckBuffer = nullptr;
+
+public:
+    // Hands every finished frame to the callback: the swapchain image, so the
+    // editor UI is in it. Pixels are 4 bytes each, rows top to bottom, tightly
+    // packed, valid only during the call. The copy rides in the frame's own
+    // command buffer, so it sees that frame's draws, and arrives one frame
+    // later, once its fence has signalled. An empty callback turns it off.
+    typedef std::function<void(const uint8_t* pixels, uint32_t width, uint32_t height, bool bgra)> FrameCaptureCallback;
+    void SetFrameCaptureCallback(FrameCaptureCallback callback);
+    bool IsFrameCaptureSupported() const { return mSwapchainReadable; }
+private:
+    void RecordFrameCapture(VkCommandBuffer cb);
+    void DeliverFrameCapture(uint32_t frameIndex);
+    void DestroyFrameCapture();
+
+    FrameCaptureCallback mFrameCaptureCallback;
+    Buffer* mFrameCaptureBuffers[MAX_FRAMES] = {};
+    uint32_t mFrameCaptureWidth[MAX_FRAMES] = {};
+    uint32_t mFrameCaptureHeight[MAX_FRAMES] = {};
+    bool mFrameCaptureBgra[MAX_FRAMES] = {};
+    bool mFrameCapturePending[MAX_FRAMES] = {};
+    bool mSwapchainReadable = false;
 #endif
 
 };
