@@ -359,6 +359,19 @@ int UIDocument_Lua::Destroy(lua_State* L)
 }
 
 //------------------------------------------------------------
+// __gc
+// Only lets go of the handle. A document that is still mounted stays on
+// screen: the Canvas that owns it (or the script that mounted it) decides when
+// it goes away, not the garbage collector. Before this, a script that called
+// canvas:GetUIDocument() lost its whole UI at the next collection.
+//------------------------------------------------------------
+
+int UIDocument_Lua::GC(lua_State* L)
+{
+    return Asset_Lua::Destroy(L);
+}
+
+//------------------------------------------------------------
 // Bind
 //------------------------------------------------------------
 
@@ -385,7 +398,7 @@ void UIDocument_Lua::Bind()
     REGISTER_TABLE_FUNC(L, mtIndex, SetCallback);
     REGISTER_TABLE_FUNC(L, mtIndex, Tick);
     REGISTER_TABLE_FUNC(L, mtIndex, Destroy);
-    REGISTER_TABLE_FUNC_EX(L, mtIndex, Destroy, "__gc");
+    REGISTER_TABLE_FUNC_EX(L, mtIndex, GC, "__gc");
 
     lua_pop(L, 1);
 

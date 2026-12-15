@@ -16,10 +16,22 @@ enum class CSSSelectorType : uint8_t
     Id          // #idname            (specificity 100)
 };
 
+// State named by a pseudo-class. Only buttons have states, and the styles for
+// them are applied once at load like everything else: a :hover rule sets the
+// button's hovered colour / texture, it is not re-evaluated every frame.
+enum class CSSPseudoState : uint8_t
+{
+    None,
+    Hover,      // :hover, :focus
+    Pressed,    // :active, :pressed
+    Locked      // :disabled, :locked
+};
+
 struct CSSSelector
 {
     CSSSelectorType mType = CSSSelectorType::Element;
     std::string mValue;
+    CSSPseudoState mState = CSSPseudoState::None;
 
     int32_t GetSpecificity() const;
 };

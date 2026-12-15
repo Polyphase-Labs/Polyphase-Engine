@@ -47,6 +47,9 @@ Canvas::Canvas()
     mUseScissor = true;
 }
 
+// Marks the widgets built by Regenerate Preview (see GenerateEditorPreview).
+static const char* sEditorPreviewTag = "__UIDocumentPreview";
+
 Canvas::~Canvas()
 {
     DestroyRuntimeDocument();
@@ -58,6 +61,21 @@ void Canvas::Start()
 
     // Tear down any editor preview before creating the game document
     DestroyEditorPreview();
+
+    // Play runs on a clone of the edit scene, and the clone carries the source
+    // Canvas's preview widgets as plain children that this instance knows
+    // nothing about. Drop them, or they sit on top of the real document.
+    for (int32_t i = (int32_t)GetNumChildren() - 1; i >= 0; --i)
+    {
+        Node* child = GetChild(i);
+        if (child != nullptr && child->HasTag(sEditorPreviewTag))
+        {
+            // Destruction is deferred to the end of the frame; hidden, it can't
+            // draw or take focus in the meantime.
+            child->SetVisible(false);
+            child->Doom();
+        }
+    }
 
     UIDocument* sourceDoc = static_cast<UIDocument*>(mUIDocumentRef.Get());
     if (sourceDoc != nullptr && !sourceDoc->GetXmlSource().empty())
@@ -273,6 +291,16 @@ void Canvas::GenerateEditorPreview()
         mRuntimeDocument->Instantiate();
         mRuntimeDocument->Mount(this);
         mEditorPreviewActive = true;
+
+        // The preview is rebuilt from the document, never part of the scene. Without this
+        // the generated widgets were saved with the scene and copied into play, where they
+        // sat on top of the real document: every element drawn twice, and the copy on top
+        // took the clicks without any of the document's handlers.
+        if (Widget* previewRoot = mRuntimeDocument->GetRootWidget())
+        {
+            previewRoot->SetTransient(true);
+            previewRoot->AddTag(sEditorPreviewTag);
+        }
     }
 }
 

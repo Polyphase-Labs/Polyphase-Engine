@@ -208,11 +208,17 @@ Every call to `SetData` immediately updates all text widgets containing that pla
 <button id="play-btn" on-click="OnPlayClicked">Play</button>
 ```
 
-The `on-click` value names a **global Lua function**:
+The `on-click` value is a function name. It is looked up first as a method on the script of the nearest node above the button (normally the Canvas showing the document), then as a global Lua function. The button is passed as the argument, and the element does not need an `id`.
 
 ```lua
-function OnPlayClicked()
-    Engine.GetWorld():LoadScene("Levels/Level1.scn")
+-- Script on the Canvas that shows the document
+function MainMenu:OnPlayClicked(button)
+    Engine.GetWorld():LoadScene("SC_Level1")
+end
+
+-- Or a global function
+function OnPlayClicked(button)
+    Engine.GetWorld():LoadScene("SC_Level1")
 end
 ```
 
@@ -234,19 +240,12 @@ end)
 
 | Event Name | Fires When |
 |-----------|------------|
-| `click` | Button was pressed then released |
+| `click` | Button was activated (mouse, touch, keyboard or gamepad) |
+| `hover` | Button became hovered or selected |
+| `press` | Button was pressed down |
+| `release` | Button was released |
 
-> `hover`, `press`, and `release` events are parsed from XML but not yet dispatched in the current version.
-
-#### Processing Events
-
-You **must** call `doc:Tick()` every frame for button click detection to work:
-
-```lua
-function MyUI:Tick(deltaTime)
-    self.ui:Tick()
-end
-```
+Events are dispatched from the buttons' own signals. `doc:Tick()` still exists for older scripts but does nothing; there is no need to call it.
 
 ### Manipulating Widgets at Runtime
 
@@ -671,9 +670,8 @@ Split complex UIs into reusable components:
 - Verify `UI.Load()` path is correct (check the Debug Log for errors)
 
 **Buttons don't respond:**
-- Call `doc:Tick()` every frame in your `Tick()` function
-- Ensure button elements have an `id` attribute
-- Check that callbacks are registered with the correct element ID
+- For `on-click="Name"`, define `Name` as a method on the script of the Canvas showing the document, or as a global function. A missing handler logs a warning
+- For `doc:SetCallback(id, ...)`, the element needs that `id`
 
 **Data bindings don't update:**
 - Placeholders must use double braces: `{{variableName}}`
@@ -683,4 +681,5 @@ Split complex UIs into reusable components:
 **CSS not applied:**
 - Check `<link href="..." />` path is relative to the XML file location
 - Verify CSS syntax (no trailing commas, proper `{ }` blocks)
+- Selectors are tag, `.class`, `#id`, comma lists, and `:hover` / `:active` / `:disabled` on buttons. Anything else is skipped with a warning in the log
 - Higher specificity selectors override lower ones: `#id` > `.class` > `element`

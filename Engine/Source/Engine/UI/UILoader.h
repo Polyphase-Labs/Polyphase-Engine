@@ -15,9 +15,10 @@ class UIStyleSheet;
 
 struct UIEventBinding
 {
-    std::string mElementId;
+    Widget* mWidget = nullptr;  // Element the attribute was written on
+    std::string mElementId;     // May be empty: an id is not required
     std::string mEventName;     // "click", "hover", "press", "release"
-    std::string mHandlerName;   // Lua global function name
+    std::string mHandlerName;   // Script method or global Lua function name
 };
 
 //------------------------------------------------------------

@@ -10,7 +10,8 @@
 
 class Widget;
 class Button;
-enum class ButtonState : uint8_t;
+class Node;
+class Datum;
 
 class UIDocument : public Asset
 {
@@ -55,7 +56,8 @@ public:
     void SetCallback(const std::string& elementId, const std::string& eventName, const std::string& funcName);
     void SetCallbackRef(const std::string& elementId, const std::string& eventName, int luaRef);
 
-    // Call each frame to process events (button clicks, etc.)
+    // Kept for scripts that still call doc:Tick(). Events are dispatched from
+    // the buttons' own signals, so nothing has to be polled.
     void Tick();
 
     const std::string& GetXmlSource() const { return mXmlSource; }
@@ -91,11 +93,14 @@ private:
     // Key: "elementId:eventName"
     std::unordered_map<std::string, EventCallback> mCallbacks;
 
-    struct ButtonTracker
-    {
-        Button* mButton = nullptr;
-        ButtonState mPrevState;
-        std::string mElementId;
-    };
-    std::vector<ButtonTracker> mButtonTrackers;
+    // Buttons whose signals this document listens to, with the last state seen
+    // (as a ButtonState value) so press / release / hover edges can be told apart.
+    std::unordered_map<Node*, uint8_t> mButtonStates;
+
+    void ConnectButtonEvents();
+    void DisconnectButtonEvents();
+    void DispatchEvent(Widget* widget, const char* eventName);
+
+    static void HandleButtonActivated(Node* listener, const std::vector<Datum>& args);
+    static void HandleButtonStateChanged(Node* listener, const std::vector<Datum>& args);
 };

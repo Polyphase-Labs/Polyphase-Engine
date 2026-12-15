@@ -19,6 +19,7 @@ struct UIDocument_Lua
     static int SetCallback(lua_State* L);
     static int Tick(lua_State* L);
     static int Destroy(lua_State* L);
+    static int GC(lua_State* L);
 
     static void Bind();
 };

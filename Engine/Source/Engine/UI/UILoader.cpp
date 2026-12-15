@@ -305,6 +305,7 @@ static void ApplyDirectAttributes(
 
 static void ParseEventAttributes(
     IrrXMLReader* xml,
+    Widget* widget,
     const std::string& elementId,
     std::vector<UIEventBinding>& outBindings)
 {
@@ -320,6 +321,7 @@ static void ParseEventAttributes(
         if (strncmp(name, "on-", 3) == 0)
         {
             UIEventBinding binding;
+            binding.mWidget = widget;
             binding.mElementId = elementId;
             binding.mEventName = name + 3; // skip "on-"
             binding.mHandlerName = val;
@@ -577,11 +579,8 @@ bool UILoader::Load(
                     ApplyCSSProperty(widget, nodeName, p.first, p.second);
             }
 
-            // Parse event bindings
-            if (!elemId.empty())
-            {
-                ParseEventAttributes(xml, elemId, outResult.mEventBindings);
-            }
+            // Parse event bindings (an id is not required)
+            ParseEventAttributes(xml, widget, elemId, outResult.mEventBindings);
 
             // Add to parent
             if (!parentStack.empty() && parentStack.top().widget)

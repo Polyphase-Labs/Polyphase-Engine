@@ -12,13 +12,21 @@
 
 int32_t CSSSelector::GetSpecificity() const
 {
+    int32_t specificity = 0;
+
     switch (mType)
     {
-    case CSSSelectorType::Id:      return 100;
-    case CSSSelectorType::Class:   return 10;
-    case CSSSelectorType::Element: return 1;
-    default: return 0;
+    case CSSSelectorType::Id:      specificity = 100; break;
+    case CSSSelectorType::Class:   specificity = 10; break;
+    case CSSSelectorType::Element: specificity = 1; break;
+    default: break;
     }
+
+    // A pseudo-class counts like a class, as in CSS.
+    if (mState != CSSPseudoState::None)
+        specificity += 10;
+
+    return specificity;
 }
 
 //------------------------------------------------------------
@@ -95,53 +103,106 @@ void UIStyleSheet::ParseAndAppend(const std::string& cssSource)
         SkipWhitespaceAndComments(cursor);
         if (!*cursor) break;
 
-        // Parse selector
-        CSSSelector selector;
+        // Parse the selector list: one or more simple selectors separated by
+        // commas, each optionally followed by a pseudo-class (.btn:hover).
+        // Anything else (descendant, child or compound selectors, unknown
+        // pseudo-classes) is not supported; the whole rule is skipped with a
+        // warning rather than applied to the wrong elements.
+        std::vector<CSSSelector> selectors;
+        bool supported = true;
+        const char* selectorStart = cursor;
 
-        if (*cursor == '#')
+        while (*cursor && *cursor != '{')
         {
-            cursor++; // skip #
-            selector.mType = CSSSelectorType::Id;
-            selector.mValue = ReadIdentifier(cursor);
-        }
-        else if (*cursor == '.')
-        {
-            cursor++; // skip .
-            selector.mType = CSSSelectorType::Class;
-            selector.mValue = ReadIdentifier(cursor);
-        }
-        else if (isalpha((unsigned char)*cursor) || *cursor == '_')
-        {
-            selector.mType = CSSSelectorType::Element;
-            selector.mValue = ReadIdentifier(cursor);
-        }
-        else
-        {
-            // Unexpected character, skip it
-            cursor++;
-            continue;
+            CSSSelector selector;
+
+            if (*cursor == '#')
+            {
+                cursor++; // skip #
+                selector.mType = CSSSelectorType::Id;
+                selector.mValue = ReadIdentifier(cursor);
+            }
+            else if (*cursor == '.')
+            {
+                cursor++; // skip .
+                selector.mType = CSSSelectorType::Class;
+                selector.mValue = ReadIdentifier(cursor);
+            }
+            else if (isalpha((unsigned char)*cursor) || *cursor == '_')
+            {
+                selector.mType = CSSSelectorType::Element;
+                selector.mValue = ReadIdentifier(cursor);
+            }
+
+            if (selector.mValue.empty())
+            {
+                supported = false;
+                break;
+            }
+
+            if (*cursor == ':')
+            {
+                cursor++; // skip :
+                std::string pseudo = ReadIdentifier(cursor);
+
+                if (pseudo == "hover" || pseudo == "focus")
+                    selector.mState = CSSPseudoState::Hover;
+                else if (pseudo == "active" || pseudo == "pressed")
+                    selector.mState = CSSPseudoState::Pressed;
+                else if (pseudo == "disabled" || pseudo == "locked")
+                    selector.mState = CSSPseudoState::Locked;
+                else
+                {
+                    supported = false;
+                    break;
+                }
+            }
+
+            SkipWhitespaceAndComments(cursor);
+
+            if (*cursor == ',')
+            {
+                selectors.push_back(selector);
+                cursor++; // skip ,
+                SkipWhitespaceAndComments(cursor);
+
+                if (*cursor == '{')
+                {
+                    // Trailing comma
+                    supported = false;
+                }
+                continue;
+            }
+
+            if (*cursor == '{')
+            {
+                selectors.push_back(selector);
+                break;
+            }
+
+            // Something follows the simple selector that is not understood.
+            supported = false;
+            break;
         }
 
-        if (selector.mValue.empty())
+        // Find the block, whatever the selector looked like.
+        while (*cursor && *cursor != '{') cursor++;
+
+        if (!supported || selectors.empty())
         {
-            cursor++;
-            continue;
+            std::string text(selectorStart, cursor);
+            while (!text.empty() && isspace((unsigned char)text.back()))
+                text.pop_back();
+            LogWarning("UIStyleSheet: unsupported selector '%s', rule skipped. Supported: tag, .class, #id, "
+                       "comma lists, and :hover / :active / :disabled on buttons.", text.c_str());
+            selectors.clear();
         }
 
-        SkipWhitespaceAndComments(cursor);
-
-        // Expect '{'
-        if (*cursor != '{')
-        {
-            // Skip to next '{' or give up on this rule
-            while (*cursor && *cursor != '{') cursor++;
-            if (!*cursor) break;
-        }
+        if (!*cursor) break;
         cursor++; // skip '{'
 
         // Parse property block
         CSSRule rule;
-        rule.mSelector = selector;
 
         while (*cursor)
         {
@@ -204,7 +265,12 @@ void UIStyleSheet::ParseAndAppend(const std::string& cssSource)
 
         if (!rule.mProperties.empty())
         {
-            mRules.push_back(std::move(rule));
+            for (const CSSSelector& selector : selectors)
+            {
+                CSSRule copy = rule;
+                copy.mSelector = selector;
+                mRules.push_back(std::move(copy));
+            }
         }
     }
 }
@@ -272,8 +338,9 @@ void UIStyleSheet::GetMatchingRules(
         }
     }
 
-    // Sort by specificity (lowest first, so later = higher priority)
-    std::sort(outRules.begin(), outRules.end(),
+    // Sort by specificity (lowest first, so later = higher priority). Stable, so
+    // between rules of equal specificity the one written later wins.
+    std::stable_sort(outRules.begin(), outRules.end(),
         [](const CSSRule* a, const CSSRule* b)
         {
             return a->mSelector.GetSpecificity() < b->mSelector.GetSpecificity();
@@ -291,9 +358,34 @@ void UIStyleSheet::ApplyStyles(
 
     for (const CSSRule* rule : matchingRules)
     {
+        CSSPseudoState state = rule->mSelector.mState;
+
         for (const CSSProperty& prop : rule->mProperties)
         {
-            ApplyCSSProperty(widget, elementType, prop.mName, prop.mValue);
+            if (state == CSSPseudoState::None)
+            {
+                ApplyCSSProperty(widget, elementType, prop.mName, prop.mValue);
+                continue;
+            }
+
+            // A state rule only means something on a button, where it maps onto
+            // the per-state colour and texture the Button already has.
+            if (widget == nullptr || !widget->Is("Button"))
+                continue;
+
+            const char* stateName =
+                (state == CSSPseudoState::Hover) ? "hovered" :
+                (state == CSSPseudoState::Pressed) ? "pressed" : "locked";
+
+            if (prop.mName == "background-color" || prop.mName == "bg-color")
+            {
+                ApplyCSSProperty(widget, elementType, std::string("--") + stateName + "-color", prop.mValue);
+            }
+            else if (prop.mName == "background-image")
+            {
+                ApplyCSSProperty(widget, elementType, std::string("--") + stateName + "-texture", prop.mValue);
+            }
+            // Other properties cannot change per state and are ignored.
         }
     }
 }

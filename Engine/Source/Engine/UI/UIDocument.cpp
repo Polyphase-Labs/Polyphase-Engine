@@ -8,12 +8,20 @@
 #include "Stream.h"
 #include "Log.h"
 #include "Utilities.h"
+#include "Script.h"
+#include "ScriptFunc.h"
+#include "Datum.h"
+#include "Engine.h"
 
 #include <cstdio>
 #include <algorithm>
 
 FORCE_LINK_DEF(UIDocument);
 DEFINE_ASSET(UIDocument);
+
+// A document listens to its buttons with its root widget as the listener node,
+// so the static signal handlers can find their way back to the document.
+static std::unordered_map<Node*, UIDocument*> sDocumentsByRoot;
 
 static const char* sDefaultXml =
     "<ui>\n"
@@ -176,28 +184,9 @@ Widget* UIDocument::Instantiate()
 
     mRootWidget = mLoadResult.mRootWidget;
 
-    // Wire up event bindings from XML on-* attributes
-    for (const UIEventBinding& eb : mLoadResult.mEventBindings)
-    {
-        std::string key = eb.mElementId + ":" + eb.mEventName;
-        EventCallback& cb = mCallbacks[key];
-        cb.mFuncName = eb.mHandlerName;
-    }
-
-    // Set up button trackers for event detection
-    mButtonTrackers.clear();
-    for (auto& kv : mLoadResult.mIdMap)
-    {
-        Widget* w = kv.second;
-        if (w && w->Is("Button"))
-        {
-            ButtonTracker tracker;
-            tracker.mButton = static_cast<Button*>(w);
-            tracker.mPrevState = ButtonState::Normal;
-            tracker.mElementId = kv.first;
-            mButtonTrackers.push_back(tracker);
-        }
-    }
+    // Listen to every button in the tree so on-* attributes and SetCallback()
+    // handlers fire without anyone having to poll.
+    ConnectButtonEvents();
 
     // Apply initial data bindings
     UpdateDataBindings();
@@ -360,39 +349,191 @@ void UIDocument::SetCallbackRef(
 
 void UIDocument::Tick()
 {
-    // Check button state transitions for click events
-    for (ButtonTracker& tracker : mButtonTrackers)
-    {
-        if (!tracker.mButton) continue;
+    // Nothing to poll: see ConnectButtonEvents().
+}
 
-        ButtonState curState = tracker.mButton->GetState();
+void UIDocument::ConnectButtonEvents()
+{
+    DisconnectButtonEvents();
 
-        // Detect click: was Pressed, now Normal or Hovered
-        if (tracker.mPrevState == ButtonState::Pressed &&
-            (curState == ButtonState::Normal || curState == ButtonState::Hovered))
+    if (mRootWidget == nullptr)
+        return;
+
+    sDocumentsByRoot[mRootWidget] = this;
+
+    Widget* root = mRootWidget;
+    mRootWidget->Traverse([this, root](Node* node) -> bool {
+        if (node->Is("Button"))
         {
-            // Fire click callback
-            std::string key = tracker.mElementId + ":click";
-            auto it = mCallbacks.find(key);
-            if (it != mCallbacks.end())
+            Button* button = static_cast<Button*>(node);
+            mButtonStates[node] = (uint8_t)button->GetState();
+            node->ConnectSignal("Activated", root, &UIDocument::HandleButtonActivated);
+            node->ConnectSignal("StateChanged", root, &UIDocument::HandleButtonStateChanged);
+        }
+        return true;
+    });
+}
+
+void UIDocument::DisconnectButtonEvents()
+{
+    if (mRootWidget != nullptr)
+    {
+        auto it = sDocumentsByRoot.find(mRootWidget);
+        if (it != sDocumentsByRoot.end() && it->second == this)
+            sDocumentsByRoot.erase(it);
+    }
+
+    mButtonStates.clear();
+}
+
+void UIDocument::HandleButtonActivated(Node* listener, const std::vector<Datum>& args)
+{
+    auto it = sDocumentsByRoot.find(listener);
+    if (it == sDocumentsByRoot.end() || args.empty())
+        return;
+
+    Node* node = args[0].GetNode().Get();
+    if (node != nullptr && node->Is("Button"))
+    {
+        it->second->DispatchEvent(static_cast<Widget*>(node), "click");
+    }
+}
+
+void UIDocument::HandleButtonStateChanged(Node* listener, const std::vector<Datum>& args)
+{
+    auto it = sDocumentsByRoot.find(listener);
+    if (it == sDocumentsByRoot.end() || args.empty())
+        return;
+
+    Node* node = args[0].GetNode().Get();
+    if (node == nullptr || !node->Is("Button"))
+        return;
+
+    UIDocument* doc = it->second;
+    auto stateIt = doc->mButtonStates.find(node);
+    if (stateIt == doc->mButtonStates.end())
+        return;
+
+    ButtonState prev = (ButtonState)stateIt->second;
+    ButtonState cur = static_cast<Button*>(node)->GetState();
+    stateIt->second = (uint8_t)cur;
+
+    // A handler may destroy the document (loading another scene, say), so work
+    // out which events happened first and touch nothing of ours afterwards.
+    const char* events[2] = { nullptr, nullptr };
+    int numEvents = 0;
+
+    if (prev == ButtonState::Pressed && cur != ButtonState::Pressed)
+        events[numEvents++] = "release";
+
+    if (cur == ButtonState::Pressed && prev != ButtonState::Pressed)
+        events[numEvents++] = "press";
+    else if (cur == ButtonState::Hovered && prev == ButtonState::Normal)
+        events[numEvents++] = "hover";
+
+    Widget* widget = static_cast<Widget*>(node);
+    for (int i = 0; i < numEvents; ++i)
+    {
+        // Look the document up again each time in case the last handler freed it.
+        auto again = sDocumentsByRoot.find(listener);
+        if (again == sDocumentsByRoot.end())
+            break;
+        again->second->DispatchEvent(widget, events[i]);
+    }
+}
+
+void UIDocument::DispatchEvent(Widget* widget, const char* eventName)
+{
+#if LUA_ENABLED
+    if (widget == nullptr)
+        return;
+
+    // Copy everything needed up front: the handler can destroy this document.
+    std::string funcName;
+    int luaRef = -1;
+
+    // Callbacks registered from script (doc:SetCallback) are keyed by element id
+    // and take priority over the XML attribute.
+    for (auto& kv : mLoadResult.mIdMap)
+    {
+        if (kv.second == widget)
+        {
+            auto cbIt = mCallbacks.find(kv.first + ":" + eventName);
+            if (cbIt != mCallbacks.end())
             {
-                const EventCallback& cb = it->second;
-                if (cb.mLuaRef >= 0 || !cb.mFuncName.empty())
-                {
-                    // Callback dispatch handled by Lua binding layer
-                }
+                luaRef = cbIt->second.mLuaRef;
+                funcName = cbIt->second.mFuncName;
+            }
+            break;
+        }
+    }
+
+    if (luaRef < 0 && funcName.empty())
+    {
+        for (const UIEventBinding& eb : mLoadResult.mEventBindings)
+        {
+            if (eb.mWidget == widget && eb.mEventName == eventName)
+            {
+                funcName = eb.mHandlerName;
+                break;
             }
         }
-
-        // Detect hover enter
-        if (tracker.mPrevState != ButtonState::Hovered &&
-            curState == ButtonState::Hovered)
-        {
-            // Future: fire hover callback
-        }
-
-        tracker.mPrevState = curState;
     }
+
+    if (luaRef < 0 && funcName.empty())
+        return;
+
+    lua_State* L = GetLua();
+    if (L == nullptr)
+        return;
+
+    Datum widgetArg(static_cast<Node*>(widget));
+
+    // 1. A function passed to doc:SetCallback().
+    if (luaRef >= 0)
+    {
+        lua_rawgeti(L, LUA_REGISTRYINDEX, luaRef);
+        if (lua_isfunction(L, -1))
+        {
+            ScriptFunc func(L, -1);
+            lua_pop(L, 1);
+            func.Call(1, &widgetArg);
+        }
+        else
+        {
+            lua_pop(L, 1);
+        }
+        return;
+    }
+
+    // 2. A method of that name on the nearest scripted node above the element:
+    //    the Canvas showing the document, or whatever it sits under. This is the
+    //    usual case: function MainMenu:OnPlay(button).
+    for (Node* node = widget->GetParent(); node != nullptr; node = node->GetParent())
+    {
+        Script* script = node->GetScript();
+        if (script != nullptr && script->HasFunction(funcName.c_str()))
+        {
+            node->CallFunction(funcName, { widgetArg });
+            return;
+        }
+    }
+
+    // 3. A global Lua function of that name.
+    lua_getglobal(L, funcName.c_str());
+    if (lua_isfunction(L, -1))
+    {
+        ScriptFunc func(L, -1);
+        lua_pop(L, 1);
+        func.Call(1, &widgetArg);
+        return;
+    }
+    lua_pop(L, 1);
+
+    LogWarning("UIDocument: on-%s handler '%s' was not found. Define it as a method on the "
+               "script of the Canvas showing the document (or a node above it), or as a global function.",
+               eventName, funcName.c_str());
+#endif
 }
 
 //------------------------------------------------------------
@@ -401,6 +542,8 @@ void UIDocument::Tick()
 
 void UIDocument::DestroyWidgetTree()
 {
+    DisconnectButtonEvents();
+
     if (mRootWidget && mMountParent)
     {
         Unmount();
@@ -409,5 +552,4 @@ void UIDocument::DestroyWidgetTree()
     mRootWidget = nullptr;
     mMountParent = nullptr;
     mLoadResult = UILoadResult();
-    mButtonTrackers.clear();
 }

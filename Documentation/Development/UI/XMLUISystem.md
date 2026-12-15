@@ -173,14 +173,21 @@ You can also use PascalCase widget type names directly: `<Canvas>`, `<Quad>`, `<
 
 | Attribute | Description |
 |-----------|-------------|
-| `on-click` | Lua function called when button is clicked |
-| `on-hover` | Lua function called on hover enter |
-| `on-press` | Lua function called on press down |
-| `on-release` | Lua function called on release |
+| `on-click` | Handler called when the button is activated (mouse, touch, keyboard or gamepad) |
+| `on-hover` | Handler called when the button becomes hovered or selected |
+| `on-press` | Handler called on press down |
+| `on-release` | Handler called on release |
 
 ```xml
-<button id="my-btn" on-click="HandleMyButtonClick">Click Me</button>
+<button on-click="OnPlay">Play</button>
 ```
+
+The value is a function name. The engine looks for it in this order:
+
+1. A method on the script of the nearest node above the button that has one. Normally that is the Canvas showing the document: `function MainMenu:OnPlay(button)`.
+2. A global Lua function: `function OnPlay(button)`.
+
+The button is passed as the argument. An `id` is not needed, and nothing has to be ticked.
 
 ---
 
@@ -193,8 +200,13 @@ You can also use PascalCase widget type names directly: `<Canvas>`, `<Quad>`, `<
 | Element | 1 | `button { ... }` |
 | `.class` | 10 | `.primary-btn { ... }` |
 | `#id` | 100 | `#play-btn { ... }` |
+| `:hover`, `:active`, `:disabled` | +10 | `.primary-btn:hover { ... }` |
 
-Higher specificity wins. Inline `style=""` attribute always wins.
+Higher specificity wins; between equal rules the later one wins. Inline `style=""` attribute always wins. Several selectors can share a block with commas: `.title, .subtitle { ... }`.
+
+The state selectors work on buttons. `:hover` (also `:focus`), `:active` (also `:pressed`) and `:disabled` (also `:locked`) take `background-color` and `background-image`, which set the button's colour and texture for that state. They are the same thing as the `--hovered-color` family below, and other properties inside a state rule are ignored.
+
+Descendant, child and compound selectors (`.menu .btn`, `div > button`, `button.primary`) are not supported. A rule that uses one is skipped with a warning in the log.
 
 ### Layout Properties
 
@@ -334,9 +346,6 @@ doc:SetCallback("play-btn", "click", "OnPlayClicked")
 doc:SetCallback("quit-btn", "click", function(btn)
     QuitGame()
 end)
-
--- Process events (call each frame)
-doc:Tick()
 
 -- Explicit cleanup
 doc:Destroy()
