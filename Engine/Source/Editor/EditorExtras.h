@@ -11,6 +11,16 @@ struct AssetStub;
 // EditorImgui.cpp and EditorMainMenu.cpp call these; each feature lives in its own folder.
 namespace EditorExtras
 {
+    enum class Panel
+    {
+        Favorites,
+        References,
+        Storage,
+    };
+
+    void TogglePanel(Panel panel);
+    void RegisterPaletteCommands();
+
     void DrawDocks();
     void DrawWindows();
     void DrawPanelsMenu();
@@ -23,8 +33,8 @@ namespace EditorExtras
 
     void ShowReferences(AssetStub* stub);
 
-    // A dock that has never been shown is tabbed next to destLabel the first time it opens.
-    // After that it stays wherever the user left it.
+    // A dock the layout doesn't know yet is tabbed next to destLabel when it first opens,
+    // instead of floating at full window size. Once placed it stays where the user leaves it.
     void PlaceNewDock(const char* dockLabel, const char* destLabel);
 }
 

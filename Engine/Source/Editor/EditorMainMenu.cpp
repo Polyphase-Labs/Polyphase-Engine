@@ -947,6 +947,9 @@ static void DrawToolsAddonsMenu()
 
 static void DrawToolsMenu()
 {
+    EditorExtras::DrawToolsMenu();
+    ImGui::Separator();
+
     // Directory paths shared between submenus
     const std::string& projectDir = GetEngineState()->mProjectDirectory;
     bool hasProject = !projectDir.empty();

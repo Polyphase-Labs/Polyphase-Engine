@@ -1666,6 +1666,27 @@ void ImGui::DockTo(const char* panel, const char* dockLabel, const char* destLab
     ctx.doDock(*dock, dest, slot, ratio);
 }
 
+// True once a dock with this label is known to the panel, whether it came from the
+// saved layout or from an earlier BeginDock. A dock that doesn't exist yet would be
+// created floating at full window size.
+bool ImGui::DockExists(const char* panel, const char* dockLabel)
+{
+    if (!panel || !dockLabel) return false;
+    auto it = g_docklist.find(panel);
+    if (it == g_docklist.end()) return false;
+
+    char full[256];
+    snprintf(full, sizeof(full), "%s##%s", dockLabel, panel);
+    ImU32 id = ImHashStr(full, 0);
+
+    DockContext& ctx = it->second;
+    for (int i = 0; i < ctx.m_docks.size(); ++i)
+    {
+        if (ctx.m_docks[i]->id == id) return true;
+    }
+    return false;
+}
+
 void ImGui::DockToRoot(const char* panel, const char* dockLabel, ImGuiDockSlot slot, float ratio)
 {
     if (!panel) return;

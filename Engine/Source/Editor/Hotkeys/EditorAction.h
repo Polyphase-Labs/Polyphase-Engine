@@ -170,6 +170,17 @@ enum class EditorAction : int32_t
     Debug_LuaToggleBreakpoint, // F9 -- toggle bp at cursor in Script Editor
     Debug_LuaContinue,         // F5 -- only fires while debugger is paused
 
+    // ----- Workflow tools -----
+    UI_CommandPalette,
+    Edit_GroupSelected,
+    Edit_BatchRename,
+    Edit_CopyTransform,
+    Edit_PasteTransform,
+    Select_Back,
+    Select_Forward,
+    View_IsolateSelection,
+    Tool_Measure,
+
     Count
 };
 

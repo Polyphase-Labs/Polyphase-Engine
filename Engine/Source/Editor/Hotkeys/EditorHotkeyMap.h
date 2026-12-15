@@ -30,6 +30,12 @@ public:
     // down. Returns false during captured PIE so game code owns those keys.
     bool IsActionJustTriggered(EditorAction action) const;
 
+    // Fires an action without its key: for one frame, two frames from now, the
+    // JustTriggered queries report it as pressed. Used by the command palette.
+    // The delay lets the palette close first, since most call sites skip their
+    // hotkeys while a popup or text field has the keyboard.
+    void TriggerAction(EditorAction action);
+
     // Same as IsActionJustTriggered but uses ImGui's input pipeline
     // (ImGui::IsKeyPressed + io.KeyCtrl/Shift/Alt) instead of the engine's
     // INP_* layer. Use this from inside ImGui-window draw code where the
@@ -116,6 +122,10 @@ private:
     bool ReadBindingFromJson(const rapidjson::Value& obj, KeyBinding& outBinding) const;
 
     KeyBinding mBindings[(int32_t)EditorAction::Count];
+
+    bool IsForced(EditorAction action) const;
+    int32_t mForcedAction = -1;
+    uint32_t mForcedFrame = 0;
 };
 
 #endif

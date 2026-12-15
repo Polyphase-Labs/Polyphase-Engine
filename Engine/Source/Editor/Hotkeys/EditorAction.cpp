@@ -194,6 +194,17 @@ static const EditorActionInfo sActionMetadata[(int32_t)EditorAction::Count] =
     // ----- Lua Debugger -----
     { "Debug: Toggle Lua Breakpoint", "Lua Debugger", "Toggle a Lua breakpoint at the cursor's line in the Script Editor", "Debug_LuaToggleBreakpoint", KB(POLYPHASE_KEY_F9) },
     { "Debug: Continue Lua",          "Lua Debugger", "Resume Lua execution after a breakpoint pause",                    "Debug_LuaContinue",         KB(POLYPHASE_KEY_F5) },
+
+    // ----- Workflow tools -----
+    { "Command Palette",          "UI",   "Search commands, assets and the nodes of the open scene", "UI_CommandPalette",     KB(POLYPHASE_KEY_K, true, false, false) },
+    { "Group Selected",           "Edit", "Wrap the selected nodes in a new parent node",           "Edit_GroupSelected",    KB(POLYPHASE_KEY_G, true, true, false) },
+    { "Batch Rename",             "Edit", "Rename every selected node or asset in one go",           "Edit_BatchRename",      KB(POLYPHASE_KEY_F2, true, false, false) },
+    { "Copy Transform",           "Edit", "Copy the selected node's position, rotation and scale",   "Edit_CopyTransform",    KB(POLYPHASE_KEY_C, true, true, false) },
+    { "Paste Transform",          "Edit", "Paste the copied transform onto the selected nodes",      "Edit_PasteTransform",   KB(POLYPHASE_KEY_V, true, true, false) },
+    { "Selection: Back",          "Edit", "Go back to the previous selection",                       "Select_Back",           KB(POLYPHASE_KEY_LEFT, false, false, true) },
+    { "Selection: Forward",       "Edit", "Go forward again after going back",                       "Select_Forward",        KB(POLYPHASE_KEY_RIGHT, false, false, true) },
+    { "View: Isolate Selection",  "View", "Hide everything except the selection; press again to restore", "View_IsolateSelection", KB(POLYPHASE_KEY_H, false, true, false) },
+    { "Tool: Measure",            "Tool", "Measure the distance between points in the viewport",      "Tool_Measure",          KeyBinding() },
 };
 
 const EditorActionInfo& GetEditorActionInfo(EditorAction action)

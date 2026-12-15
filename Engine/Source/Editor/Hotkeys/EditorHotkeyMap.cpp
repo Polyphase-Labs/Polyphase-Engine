@@ -96,10 +96,24 @@ bool EditorHotkeyMap::MatchesBinding(const KeyBinding& binding) const
 
 // ----- Query API -----
 
+void EditorHotkeyMap::TriggerAction(EditorAction action)
+{
+    mForcedAction = (int32_t)action;
+    mForcedFrame = GetEngineState()->mFrameNumber + 2;
+}
+
+bool EditorHotkeyMap::IsForced(EditorAction action) const
+{
+    return mForcedAction == (int32_t)action && GetEngineState()->mFrameNumber == mForcedFrame;
+}
+
 bool EditorHotkeyMap::IsActionJustTriggered(EditorAction action) const
 {
     if (!AreEditorHotkeysActive())
         return false;
+
+    if (IsForced(action))
+        return true;
 
     const KeyBinding& b = mBindings[(int32_t)action];
     if (!b.IsValid())
@@ -185,6 +199,9 @@ bool EditorHotkeyMap::IsActionJustTriggeredImGui(EditorAction action) const
 {
     if (!AreEditorHotkeysActive())
         return false;
+
+    if (IsForced(action))
+        return true;
 
     const KeyBinding& b = mBindings[(int32_t)action];
     if (!b.IsValid())

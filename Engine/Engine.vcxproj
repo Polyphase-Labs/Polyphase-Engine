@@ -1045,6 +1045,11 @@
     <ClCompile Include="Source\Editor\NodeGraph\NodeGraphPanel.cpp" />
     <ClCompile Include="Source\Editor\Profiling\ProfilingWindow.cpp" />
     <ClCompile Include="Source\Editor\InputTester\InputTesterPanel.cpp" />
+    <ClCompile Include="Source\Editor\AssetInsight\StorageView.cpp" />
+    <ClCompile Include="Source\Editor\AssetInsight\ReferencesPanel.cpp" />
+    <ClCompile Include="Source\Editor\AssetInsight\AssetDatabase.cpp" />
+    <ClCompile Include="Source\Editor\EditorExtrasCommands.cpp" />
+    <ClCompile Include="Source\Editor\CommandPalette\CommandPalette.cpp" />
     <ClCompile Include="Source\Editor\Favorites\FavoritesPanel.cpp" />
     <ClCompile Include="Source\Editor\EditorExtras.cpp" />
     <ClCompile Include="Source\Editor\TutorialRecorder\UiAutomation.cpp" />
@@ -1659,6 +1664,10 @@
     <ClInclude Include="Source\Editor\NodeGraph\NodeGraphPanel.h" />
     <ClInclude Include="Source\Editor\Profiling\ProfilingWindow.h" />
     <ClInclude Include="Source\Editor\InputTester\InputTesterPanel.h" />
+    <ClInclude Include="Source\Editor\AssetInsight\StorageView.h" />
+    <ClInclude Include="Source\Editor\AssetInsight\ReferencesPanel.h" />
+    <ClInclude Include="Source\Editor\AssetInsight\AssetDatabase.h" />
+    <ClInclude Include="Source\Editor\CommandPalette\CommandPalette.h" />
     <ClInclude Include="Source\Editor\Favorites\FavoritesPanel.h" />
     <ClInclude Include="Source\Editor\EditorExtras.h" />
     <ClInclude Include="Source\Editor\TutorialRecorder\UiAutomation.h" />

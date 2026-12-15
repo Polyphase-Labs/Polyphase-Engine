@@ -216,6 +216,12 @@
     <Filter Include="Source Files\Editor\Favorites">
       <UniqueIdentifier>{12c345e3-ab93-4123-bc3c-1f4a4b1141cc}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\Editor\CommandPalette">
+      <UniqueIdentifier>{d8d5e1a9-f135-4bc7-9532-d0fcd1995127}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\Editor\AssetInsight">
+      <UniqueIdentifier>{33e69dc6-cf18-4613-a030-8b2f39470c10}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files\Editor\InputTester">
       <UniqueIdentifier>{c7bd1bd9-0aad-4896-cf67-fc1f687f6353}</UniqueIdentifier>
     </Filter>
@@ -1825,6 +1831,21 @@
     </ClCompile>
     <ClCompile Include="Source\Editor\InputTester\InputTesterPanel.cpp">
       <Filter>Source Files\Editor\InputTester</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\AssetInsight\StorageView.cpp">
+      <Filter>Source Files\Editor\AssetInsight</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\AssetInsight\ReferencesPanel.cpp">
+      <Filter>Source Files\Editor\AssetInsight</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\AssetInsight\AssetDatabase.cpp">
+      <Filter>Source Files\Editor\AssetInsight</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\EditorExtrasCommands.cpp">
+      <Filter>Source Files\Editor</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\CommandPalette\CommandPalette.cpp">
+      <Filter>Source Files\Editor\CommandPalette</Filter>
     </ClCompile>
     <ClCompile Include="Source\Editor\Favorites\FavoritesPanel.cpp">
       <Filter>Source Files\Editor\Favorites</Filter>
@@ -3524,6 +3545,18 @@
     </ClInclude>
     <ClInclude Include="Source\Editor\InputTester\InputTesterPanel.h">
       <Filter>Source Files\Editor\InputTester</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\AssetInsight\StorageView.h">
+      <Filter>Source Files\Editor\AssetInsight</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\AssetInsight\ReferencesPanel.h">
+      <Filter>Source Files\Editor\AssetInsight</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\AssetInsight\AssetDatabase.h">
+      <Filter>Source Files\Editor\AssetInsight</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\CommandPalette\CommandPalette.h">
+      <Filter>Source Files\Editor\CommandPalette</Filter>
     </ClInclude>
     <ClInclude Include="Source\Editor\Favorites\FavoritesPanel.h">
       <Filter>Source Files\Editor\Favorites</Filter>

@@ -6,6 +6,12 @@
 #include "EditorIcons.h"
 #include "Viewport3d.h"
 #include "Favorites/FavoritesPanel.h"
+#include "CommandPalette/CommandPalette.h"
+#include "AssetInsight/AssetDatabase.h"
+#include "AssetInsight/ReferencesPanel.h"
+#include "AssetInsight/StorageView.h"
+#include "Hotkeys/EditorAction.h"
+#include "Hotkeys/EditorHotkeyMap.h"
 #include "Preferences/JsonSettings.h"
 
 #include "AssetManager.h"
@@ -29,6 +35,9 @@
 
 #define FAVORITES_DOCK ICON_MATERIAL_SYMBOLS_STAR "  Favorites"
 #define SCENE_DOCK ICON_HIERARCHY "  Scene"
+#define ASSETS_DOCK ICON_ASSETS "  Assets"
+#define REFERENCES_DOCK ICON_IC_BASELINE_LINK "  References"
+#define STORAGE_DOCK ICON_MDI_TABLE_SEARCH "  Storage"
 
 namespace EditorExtras
 {
@@ -41,7 +50,6 @@ static bool sFocusRequested = false;
 // ---------------------------------------------------------------------------
 
 static bool sStateLoaded = false;
-static std::set<std::string> sPlacedDocks;
 
 struct PendingDock
 {
@@ -60,14 +68,10 @@ static void SaveState()
 {
     rapidjson::Document doc;
     doc.SetObject();
-    rapidjson::Document::AllocatorType& alloc = doc.GetAllocator();
 
     JsonSettings::SetBool(doc, "favoritesOpen", GetFavoritesPanel()->mVisible);
-
-    rapidjson::Value placed(rapidjson::kArrayType);
-    for (const std::string& label : sPlacedDocks)
-        placed.PushBack(rapidjson::Value(label.c_str(), alloc), alloc);
-    doc.AddMember("placedDocks", placed, alloc);
+    JsonSettings::SetBool(doc, "referencesOpen", GetReferencesPanel()->mVisible);
+    JsonSettings::SetBool(doc, "storageOpen", GetStorageView()->mVisible);
 
     JsonSettings::SaveToFile(StatePath(), doc);
 }
@@ -83,23 +87,20 @@ static void LoadState()
         return;
 
     GetFavoritesPanel()->mVisible = JsonSettings::GetBool(doc, "favoritesOpen", false);
-
-    if (doc.HasMember("placedDocks") && doc["placedDocks"].IsArray())
-    {
-        for (rapidjson::SizeType i = 0; i < doc["placedDocks"].Size(); ++i)
-        {
-            if (doc["placedDocks"][i].IsString())
-                sPlacedDocks.insert(doc["placedDocks"][i].GetString());
-        }
-    }
+    GetReferencesPanel()->mVisible = JsonSettings::GetBool(doc, "referencesOpen", false);
+    GetStorageView()->mVisible = JsonSettings::GetBool(doc, "storageOpen", false);
 }
 
 void PlaceNewDock(const char* dockLabel, const char* destLabel)
 {
-    if (sPlacedDocks.count(dockLabel) > 0)
+    if (ImGui::DockExists("EditorDock", dockLabel))
         return;
 
-    sPlacedDocks.insert(dockLabel);
+    for (const PendingDock& queued : sPendingDocks)
+    {
+        if (queued.mDock == dockLabel)
+            return;
+    }
 
     // The dock only exists once BeginDock has run for it, so the move happens a frame later.
     PendingDock pending;
@@ -107,7 +108,6 @@ void PlaceNewDock(const char* dockLabel, const char* destLabel)
     pending.mDest = destLabel;
     pending.mFrames = 2;
     sPendingDocks.push_back(pending);
-    SaveState();
 }
 
 static void RunPendingDocks()
@@ -158,6 +158,8 @@ void DrawDocks()
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
 
     DrawDock(FAVORITES_DOCK, SCENE_DOCK, GetFavoritesPanel()->mVisible, 0, []() { GetFavoritesPanel()->DrawContent(); });
+    DrawDock(REFERENCES_DOCK, ASSETS_DOCK, GetReferencesPanel()->mVisible, 0, []() { GetReferencesPanel()->DrawContent(); });
+    DrawDock(STORAGE_DOCK, ASSETS_DOCK, GetStorageView()->mVisible, 0, []() { GetStorageView()->DrawContent(); });
 
     ImGui::PopStyleColor();
 }
@@ -187,9 +189,48 @@ static void FocusSelection()
     GetEditorState()->GetViewport3D()->SetFocalDistance(distance);
 }
 
+void TogglePanel(Panel panel)
+{
+    LoadState();
+
+    switch (panel)
+    {
+    case Panel::Favorites: GetFavoritesPanel()->mVisible = !GetFavoritesPanel()->mVisible; break;
+    case Panel::References: GetReferencesPanel()->mVisible = !GetReferencesPanel()->mVisible; break;
+    case Panel::Storage: GetStorageView()->mVisible = !GetStorageView()->mVisible; break;
+    }
+    SaveState();
+}
+
+static void UpdateHotkeys()
+{
+    EditorHotkeyMap* hotkeys = EditorHotkeyMap::Get();
+    if (hotkeys == nullptr)
+        return;
+
+    if (hotkeys->IsActionJustTriggered(EditorAction::UI_CommandPalette))
+    {
+        if (GetCommandPalette()->IsOpen())
+            GetCommandPalette()->Close();
+        else
+            GetCommandPalette()->Open();
+    }
+}
+
 void DrawWindows()
 {
     LoadState();
+
+    static bool sCommandsRegistered = false;
+    if (!sCommandsRegistered)
+    {
+        sCommandsRegistered = true;
+        RegisterPaletteCommands();
+    }
+
+    UpdateHotkeys();
+    GetCommandPalette()->Draw();
+    AssetDatabase::Get()->Update();
 
     GetFavoritesPanel()->Update();
 
@@ -205,14 +246,19 @@ void DrawPanelsMenu()
     LoadState();
 
     if (ImGui::MenuItem("Favorites", nullptr, GetFavoritesPanel()->mVisible))
-    {
-        GetFavoritesPanel()->mVisible = !GetFavoritesPanel()->mVisible;
-        SaveState();
-    }
+        TogglePanel(Panel::Favorites);
+    if (ImGui::MenuItem("References", nullptr, GetReferencesPanel()->mVisible))
+        TogglePanel(Panel::References);
+    if (ImGui::MenuItem("Storage", nullptr, GetStorageView()->mVisible))
+        TogglePanel(Panel::Storage);
 }
 
 void DrawToolsMenu()
 {
+    EditorHotkeyMap* hotkeys = EditorHotkeyMap::Get();
+    std::string shortcut = hotkeys ? EditorHotkeyMap::BindingToDisplayString(hotkeys->GetBinding(EditorAction::UI_CommandPalette)) : std::string();
+    if (ImGui::MenuItem("Command Palette...", shortcut.c_str()))
+        GetCommandPalette()->Open();
 }
 
 void DrawNodeContextItems(Node* node)
@@ -267,6 +313,8 @@ void DrawAssetContextItems(AssetStub* stub, AssetDir* dir)
         }
         SaveState();
     }
+    if (stub != nullptr && ImGui::Selectable(ICON_IC_BASELINE_LINK "  Find References"))
+        ShowReferences(stub);
     ImGui::Separator();
 }
 
@@ -277,7 +325,10 @@ void RequestFocusSelection()
 
 void ShowReferences(AssetStub* stub)
 {
-    (void)stub;
+    LoadState();
+    GetReferencesPanel()->SetTarget(stub);
+    SaveState();
+    ImGui::SetDockActive("EditorDock", REFERENCES_DOCK);
 }
 
 }
