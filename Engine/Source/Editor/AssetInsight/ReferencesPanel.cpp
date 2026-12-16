@@ -2,6 +2,7 @@
 
 #include "ReferencesPanel.h"
 #include "AssetDatabase.h"
+#include "AssetReplace.h"
 
 #include "EditorExtras.h"
 #include "EditorState.h"
@@ -17,6 +18,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
+#include <tuple>
 
 static ReferencesPanel sReferencesPanel;
 
@@ -169,6 +172,19 @@ void ReferencesPanel::DrawTargetTab()
     ImGui::SameLine();
     ImGui::TextDisabled("%s    %s", target.mTypeName.c_str(), FormatByteSize(target.mFileSize).c_str());
 
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Replace References..."))
+    {
+        mReplaceOpen = true;
+        mReplaceUuid = target.mUuid;
+        mReplaceName = target.mName;
+        mReplaceFilter[0] = '\0';
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Point everything that uses this asset at a different one of the same type.");
+    if (!mLastResult.empty())
+        ImGui::TextDisabled("%s", mLastResult.c_str());
+
     const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
 
     ImGui::BeginChild("##UsedBy", ImVec2(half, 0.0f), true);
@@ -259,6 +275,158 @@ void ReferencesPanel::DrawUnusedTab()
     ImGui::EndChild();
 }
 
+void ReferencesPanel::DrawReplacePopup()
+{
+    if (!mReplaceOpen)
+        return;
+
+    AssetDatabase* db = AssetDatabase::Get();
+    const std::vector<AssetRecord>& records = db->GetRecords();
+    const int32_t fromIndex = db->Find(mReplaceUuid, mReplaceName);
+    if (fromIndex < 0 || db->IsScanning())
+    {
+        mReplaceOpen = false;
+        return;
+    }
+    const AssetRecord& from = records[fromIndex];
+
+    ImGui::SetNextWindowSize(ImVec2(460.0f, 420.0f), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("Replace References", &mReplaceOpen, ImGuiWindowFlags_NoCollapse))
+    {
+        ImGui::Text("Replace %s with:", from.mName.c_str());
+        ImGui::TextDisabled("%d asset(s) use it. Their files are patched, with a copy of each original kept in Saves/AssetReplaceBackup.",
+                            (int32_t)from.mUsedBy.size());
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::InputTextWithHint("##ReplaceFilter", "Filter", mReplaceFilter, sizeof(mReplaceFilter));
+
+        std::string needle = mReplaceFilter;
+        std::transform(needle.begin(), needle.end(), needle.begin(), [](unsigned char ch) { return (char)std::tolower(ch); });
+
+        int32_t chosen = -1;
+        ImGui::BeginChild("##ReplaceList", ImVec2(0.0f, -ImGui::GetFrameHeightWithSpacing()), true);
+        for (int32_t i = 0; i < (int32_t)records.size(); ++i)
+        {
+            const AssetRecord& candidate = records[i];
+            if (i == fromIndex || candidate.mType != from.mType)
+                continue;
+            if (!needle.empty())
+            {
+                std::string lower = candidate.mName;
+                std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char ch) { return (char)std::tolower(ch); });
+                if (lower.find(needle) == std::string::npos)
+                    continue;
+            }
+            ImGui::PushID(i);
+            if (ImGui::Selectable(candidate.mName.c_str()))
+                chosen = i;
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", candidate.mDir.c_str());
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+
+        if (ImGui::Button("Cancel"))
+            mReplaceOpen = false;
+
+        if (chosen >= 0)
+        {
+            mLastResult = ReplaceAssetReferences(from, records[chosen]).Summary();
+            mReplaceOpen = false;
+            db->RequestScan();
+        }
+    }
+    ImGui::End();
+}
+
+void ReferencesPanel::DrawDuplicatesTab()
+{
+    AssetDatabase* db = AssetDatabase::Get();
+    const std::vector<AssetRecord>& records = db->GetRecords();
+
+    // Same type, same size, same hash of the content.
+    std::map<std::tuple<TypeId, uint64_t, uint64_t>, std::vector<int32_t>> groups;
+    for (int32_t i = 0; i < (int32_t)records.size(); ++i)
+    {
+        const AssetRecord& record = records[i];
+        if (record.mEngine || record.mAddon || record.mContentSize == 0)
+            continue;
+        groups[std::make_tuple(record.mType, record.mContentSize, record.mContentHash)].push_back(i);
+    }
+
+    uint64_t wasted = 0;
+    int32_t groupCount = 0;
+    for (const auto& pair : groups)
+    {
+        if (pair.second.size() > 1)
+        {
+            ++groupCount;
+            wasted += records[pair.second[0]].mFileSize * (pair.second.size() - 1);
+        }
+    }
+
+    ImGui::Text("%d set(s) of identical assets, %s that could be saved", groupCount, FormatByteSize(wasted).c_str());
+    ImGui::TextDisabled("Project assets whose contents match byte for byte. Keep One points everything at that copy; the others then show up as unused.");
+    if (!mLastResult.empty())
+        ImGui::TextDisabled("%s", mLastResult.c_str());
+
+    int32_t keep = -1;
+    std::vector<int32_t> others;
+
+    ImGui::BeginChild("##DuplicateList", ImVec2(0.0f, 0.0f), false);
+    int32_t groupId = 0;
+    for (const auto& pair : groups)
+    {
+        const std::vector<int32_t>& members = pair.second;
+        if (members.size() < 2)
+            continue;
+
+        ImGui::PushID(groupId++);
+        const AssetRecord& first = records[members[0]];
+        if (ImGui::TreeNodeEx("##DupGroup", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth, "%d copies of %s, %s each",
+                              (int32_t)members.size(), first.mTypeName.c_str(), FormatByteSize(first.mFileSize).c_str()))
+        {
+            for (int32_t member : members)
+            {
+                ImGui::PushID(member);
+                if (ImGui::SmallButton("Keep One"))
+                {
+                    keep = member;
+                    others = members;
+                }
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Keep this copy and point every reference to the others at it.");
+                ImGui::SameLine();
+                DrawRecordRow(records[member], member);
+                ImGui::SameLine();
+                ImGui::TextDisabled("used by %d", (int32_t)records[member].mUsedBy.size());
+                ImGui::PopID();
+            }
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
+    ImGui::EndChild();
+
+    if (keep >= 0 && !db->IsScanning())
+    {
+        int32_t files = 0;
+        int32_t live = 0;
+        int32_t skipped = 0;
+        for (int32_t other : others)
+        {
+            if (other == keep)
+                continue;
+            AssetReplaceResult result = ReplaceAssetReferences(records[other], records[keep]);
+            files += result.mFilesPatched;
+            live += result.mLiveEdits;
+            skipped += result.mSkippedUnsaved;
+        }
+        mLastResult = std::to_string(files) + " file(s) updated, " + std::to_string(live) + " change(s) in the open scene, " +
+                      std::to_string(skipped) + " skipped for unsaved changes";
+        db->RequestScan();
+    }
+}
+
 void ReferencesPanel::DrawContent()
 {
     AssetDatabase* db = AssetDatabase::Get();
@@ -281,8 +449,15 @@ void ReferencesPanel::DrawContent()
             DrawUnusedTab();
             ImGui::EndTabItem();
         }
+        if (ImGui::BeginTabItem("Duplicates"))
+        {
+            DrawDuplicatesTab();
+            ImGui::EndTabItem();
+        }
         ImGui::EndTabBar();
     }
+
+    DrawReplacePopup();
 }
 
 #endif

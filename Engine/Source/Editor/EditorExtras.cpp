@@ -15,6 +15,7 @@
 #include "SceneTools/NodeMarks.h"
 #include "SceneTools/NodePresets.h"
 #include "SceneTools/MeasureTool.h"
+#include "SceneTools/SceneSearch.h"
 #include "Hotkeys/EditorAction.h"
 #include "Hotkeys/EditorHotkeyMap.h"
 #include "Preferences/JsonSettings.h"
@@ -45,6 +46,7 @@
 #define STORAGE_DOCK ICON_MDI_TABLE_SEARCH "  Storage"
 #define NOTES_DOCK ICON_MATERIAL_SYMBOLS_NOTE_ADD_SHARP "  Notes"
 #define SCENE_CHECK_DOCK ICON_MATERIAL_SYMBOLS_WARNING "  Scene Check"
+#define SCENE_SEARCH_DOCK ICON_IC_BASELINE_SEARCH "  Find in Scene"
 
 namespace EditorExtras
 {
@@ -81,6 +83,7 @@ static void SaveState()
     JsonSettings::SetBool(doc, "storageOpen", GetStorageView()->mVisible);
     JsonSettings::SetBool(doc, "notesOpen", NodeMarks::Get()->mNotesVisible);
     JsonSettings::SetBool(doc, "sceneCheckOpen", GetSceneCheck()->mVisible);
+    JsonSettings::SetBool(doc, "sceneSearchOpen", GetSceneSearch()->mVisible);
     JsonSettings::SetBool(doc, "playModeFrame", SceneTools::PlayModeTintEnabled());
 
     JsonSettings::SaveToFile(StatePath(), doc);
@@ -101,6 +104,7 @@ static void LoadState()
     GetStorageView()->mVisible = JsonSettings::GetBool(doc, "storageOpen", false);
     NodeMarks::Get()->mNotesVisible = JsonSettings::GetBool(doc, "notesOpen", false);
     GetSceneCheck()->mVisible = JsonSettings::GetBool(doc, "sceneCheckOpen", false);
+    GetSceneSearch()->mVisible = JsonSettings::GetBool(doc, "sceneSearchOpen", false);
     SceneTools::PlayModeTintEnabled() = JsonSettings::GetBool(doc, "playModeFrame", true);
 }
 
@@ -175,6 +179,7 @@ void DrawDocks()
     DrawDock(STORAGE_DOCK, ASSETS_DOCK, GetStorageView()->mVisible, 0, []() { GetStorageView()->DrawContent(); });
     DrawDock(NOTES_DOCK, ASSETS_DOCK, NodeMarks::Get()->mNotesVisible, 0, []() { NodeMarks::Get()->DrawNotesPanel(); });
     DrawDock(SCENE_CHECK_DOCK, ASSETS_DOCK, GetSceneCheck()->mVisible, 0, []() { GetSceneCheck()->DrawContent(); });
+    DrawDock(SCENE_SEARCH_DOCK, ASSETS_DOCK, GetSceneSearch()->mVisible, 0, []() { GetSceneSearch()->DrawContent(); });
 
     ImGui::PopStyleColor();
 }
@@ -215,6 +220,7 @@ void TogglePanel(Panel panel)
     case Panel::Storage: GetStorageView()->mVisible = !GetStorageView()->mVisible; break;
     case Panel::Notes: NodeMarks::Get()->mNotesVisible = !NodeMarks::Get()->mNotesVisible; break;
     case Panel::SceneCheck: GetSceneCheck()->mVisible = !GetSceneCheck()->mVisible; break;
+    case Panel::SceneSearch: GetSceneSearch()->mVisible = !GetSceneSearch()->mVisible; break;
     }
     SaveState();
 }
@@ -278,6 +284,8 @@ void DrawPanelsMenu()
         TogglePanel(Panel::Notes);
     if (ImGui::MenuItem("Scene Check", nullptr, GetSceneCheck()->mVisible))
         TogglePanel(Panel::SceneCheck);
+    if (ImGui::MenuItem("Find in Scene", nullptr, GetSceneSearch()->mVisible))
+        TogglePanel(Panel::SceneSearch);
 }
 
 void DrawToolsMenu()

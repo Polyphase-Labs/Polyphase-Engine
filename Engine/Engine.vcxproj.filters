@@ -1835,6 +1835,12 @@
     <ClCompile Include="Source\Editor\InputTester\InputTesterPanel.cpp">
       <Filter>Source Files\Editor\InputTester</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Editor\SceneTools\SceneSearch.cpp">
+      <Filter>Source Files\Editor\SceneTools</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\AssetInsight\AssetReplace.cpp">
+      <Filter>Source Files\Editor\AssetInsight</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Editor\EditorLayouts.cpp">
       <Filter>Source Files\Editor</Filter>
     </ClCompile>
@@ -3569,6 +3575,12 @@
     </ClInclude>
     <ClInclude Include="Source\Editor\InputTester\InputTesterPanel.h">
       <Filter>Source Files\Editor\InputTester</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\SceneTools\SceneSearch.h">
+      <Filter>Source Files\Editor\SceneTools</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\AssetInsight\AssetReplace.h">
+      <Filter>Source Files\Editor\AssetInsight</Filter>
     </ClInclude>
     <ClInclude Include="Source\Editor\AssetInsight\SceneCheck.h">
       <Filter>Source Files\Editor\AssetInsight</Filter>

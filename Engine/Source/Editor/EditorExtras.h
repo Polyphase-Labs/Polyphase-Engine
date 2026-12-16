@@ -18,6 +18,7 @@ namespace EditorExtras
         Storage,
         Notes,
         SceneCheck,
+        SceneSearch,
     };
 
     void TogglePanel(Panel panel);

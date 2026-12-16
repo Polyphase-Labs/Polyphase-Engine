@@ -20,12 +20,21 @@ public:
 private:
     void DrawTargetTab();
     void DrawUnusedTab();
+    void DrawDuplicatesTab();
+    void DrawReplacePopup();
 
     uint64_t mTargetUuid = 0;
     std::string mTargetName;
     bool mFollowSelection = true;
     bool mSelectUnusedTab = false;
     char mUnusedFilter[64] = {};
+
+    // Replace References: the asset being replaced, and the picker's state.
+    bool mReplaceOpen = false;
+    uint64_t mReplaceUuid = 0;
+    std::string mReplaceName;
+    char mReplaceFilter[64] = {};
+    std::string mLastResult;
 };
 
 ReferencesPanel* GetReferencesPanel();

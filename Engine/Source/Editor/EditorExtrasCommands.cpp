@@ -148,6 +148,7 @@ void RegisterPaletteCommands()
     palette->AddCommand("Toggle Panel: Storage", "Panels", []() { TogglePanel(Panel::Storage); });
     palette->AddCommand("Toggle Panel: Notes", "Panels", []() { TogglePanel(Panel::Notes); });
     palette->AddCommand("Toggle Panel: Scene Check", "Panels", []() { TogglePanel(Panel::SceneCheck); });
+    palette->AddCommand("Toggle Panel: Find in Scene", "Panels", []() { TogglePanel(Panel::SceneSearch); });
     palette->AddCommand("Find References of Selected Asset", "Tools", []() { ShowReferences(GetEditorState()->GetSelectedAssetStub()); });
 
     // Tools

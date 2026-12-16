@@ -187,6 +187,27 @@ void AssetDatabase::ScanThread()
         {
             record.mFileSize = bytes.size();
 
+            // Header: magic, version, type, embedded flag, id (21 bytes), then the name
+            // as a 32-bit length and its characters.
+            const size_t kHeader = 21;
+            if (bytes.size() > kHeader + 4)
+            {
+                uint32_t nameLength = 0;
+                memcpy(&nameLength, bytes.data() + kHeader, sizeof(nameLength));
+                const size_t start = kHeader + 4 + (size_t)nameLength;
+                if (nameLength < 1024 && start < bytes.size())
+                {
+                    uint64_t hash = 1469598103934665603ull; // FNV-1a
+                    for (size_t b = start; b < bytes.size(); ++b)
+                    {
+                        hash ^= bytes[b];
+                        hash *= 1099511628211ull;
+                    }
+                    record.mContentHash = hash;
+                    record.mContentSize = bytes.size() - start;
+                }
+            }
+
             const size_t count = bytes.size() >= 8 ? bytes.size() - 7 : 0;
             const uint8_t* data = bytes.data();
             for (size_t offset = 0; offset < count; ++offset)

@@ -24,6 +24,11 @@ struct AssetRecord
     bool mAddon = false;
     uint64_t mFileSize = 0;
 
+    // Hash and size of everything after the header and name, so two assets with the
+    // same content compare equal whatever they are called.
+    uint64_t mContentHash = 0;
+    uint64_t mContentSize = 0;
+
     // Indices into the record list.
     std::vector<int32_t> mUses;
     std::vector<int32_t> mUsedBy;
