@@ -27,6 +27,7 @@ nav:
       - Transform Snapping & Precision: Info/TransformSnapping.md
       - Text & Interface Scale: Info/InterfaceScaling.md
       - Workflow Tools: Info/WorkflowTools.md
+      - Linked Scenes: Info/LinkedScenes.md
       - Scripting: Info/Scripting.md
       - Templates: Info/Templates.md
       - Addons: Info/Addons.md
@@ -106,6 +107,7 @@ nav:
           - Creating Custom Tracks: Development/Timeline/CreatingCustomTracks.md
       - Networking:
           - HTTP Client: Development/Networking/Http.md
+      - Linked Scene Overrides: Development/LinkedSceneOverrides.md
       - Save Data: Development/SaveData.md
       - Serial:
           - Overview: Development/Serial.md

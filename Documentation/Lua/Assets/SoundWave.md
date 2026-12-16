@@ -31,7 +31,7 @@ Sig: `SoundWave:SetPitchMultiplier(mult)`
  - Arg: `number mult` Pitch multiplier
 ---
 ### GetWaveDataSize
-Get the wave data size in bytes.
+Get the wave data size in bytes. This is the audio held in memory, so it is `0` for a streamed sound ([`Audio.OpenFileStream`](../Systems/Audio.md), `HttpResponse:GetSoundStream()`).
 
 Sig: `size = SoundWave:GetWaveDataSize()`
  - Ret: `integer size` Wave data size in bytes

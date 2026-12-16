@@ -229,6 +229,24 @@ struct AssetHeader {
 
 **Current:** `ASSET_VERSION_CURRENT = 44` (see `Asset.h` for versions 37 to 43)
 
+## Assets Created at Run Time
+
+An asset made in code instead of loaded from a file (a texture decoded from a download, a sound opened from a loose file, a generated mesh) must be registered as transient:
+
+```cpp
+Texture* tex = NewTransientAsset<Texture>();   // new + RegisterTransientAsset; call Create() when filled
+// or, for an asset already built:
+AssetManager::Get()->RegisterTransientAsset(asset);
+```
+
+- **Unregistered assets are treated as dead.** `AssetManager::IsAssetLive()` only knows the asset map and the transient list. `Quad::GetTexture()` checks it and clears any texture it does not find, so an unregistered texture draws as white even though the pointer is valid.
+- **Registration is also what frees it.** `RefSweep()` destroys and deletes a transient asset whose ref count is zero. Hold it in an `AssetRef` for as long as it is needed, and do not `delete` it yourself.
+- **Lua:** `Asset_Lua::Create(L, asset)` wraps the asset in a userdata that holds an `AssetRef`, so a script value keeps it alive until it is collected.
+
+Existing producers: `HttpResponse::GetTexture / GetSoundWave / GetSoundStream`, `Audio.OpenFileStream`.
+
+`Texture::LoadFromMemory(data, size, out, maxSize, mipmapped)` and `SoundWave::LoadFromMemory` decode image and WAV / Ogg Vorbis bytes into an asset; `SoundWave::OpenFileStream(path, out)` sets a SoundWave up to stream a WAV or Ogg Vorbis file from disk through `AudioManager`'s streaming pump. None of them register the asset: the caller does.
+
 ## Async Loading
 
 Assets can be loaded asynchronously via `AsyncLoadAsset()`. The `AsyncLoadRequest` tracks the load state. `AssetRef::GetLoadRequest()` checks pending loads. Load states: `Unloaded → AwaitBegin → AwaitEnd → Loaded`.

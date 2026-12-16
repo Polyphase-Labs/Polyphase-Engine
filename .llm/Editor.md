@@ -261,7 +261,7 @@ enum class PaintMode { None, Color, Instance };
 | Directory | Contents |
 |-----------|----------|
 | `Addons/` | AddonManager, AddonCreator, NativeAddonManager, AddonsWindow |
-| `AssetInsight/` | Asset reference scan, References panel, Storage view, Scene Check |
+| `AssetInsight/` | Asset reference scan, References panel, Storage view, Scene Check (budgets, scene mistakes, and overrides a linked scene can no longer place: reads `GetUnresolvedSubSceneOverrides()`, whose entries are `instance\tnode path to select\tmessage`) |
 | `CharacterCreator/` | Tools > Create > First/Third Person Character. `CharacterRigBuilder` builds the capsule + camera (+ pivot/mesh) + Controller rig the built-in `Engine/Scripts/*PersonController.lua` expect, either cloned into the open scene (one undo step) or captured to a `<Name>.oct` Scene asset and instanced. The dialog is a regular `ImGui::Begin` window, not a popup modal, because `AssetRefPicker` autocomplete/drag-drop breaks under modals. |
 | `CommandPalette/` | Ctrl+K search over commands, assets and nodes |
 | `DebugLog/` | DebugLogWindow (bottom panel log viewer) |
@@ -272,7 +272,7 @@ enum class PaintMode { None, Color, Instance };
 | `Packaging/` | Build profiles and deployment |
 | `Preferences/` | Settings hierarchy (General, Appearance, External, Packaging) |
 | `ProjectSelect/` | Project creation and selection |
-| `SceneTools/` | Copy/paste values, group, batch rename, isolate, marks, notes, presets, measure |
+| `SceneTools/` | Copy/paste values, group, batch rename, isolate, marks, notes, presets, measure. `SubSceneOverrides` lists, reverts and applies what a scene instance changes relative to its linked scene; see `Documentation/Development/LinkedSceneOverrides.md` |
 | `ScriptCreator/` | Lua/C++ script creation dialogs |
 | `ScriptEditor/` | Zep-based code editor |
 | `SecondScreenPreview/` | Second display preview |

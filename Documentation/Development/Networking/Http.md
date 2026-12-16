@@ -114,6 +114,47 @@ HttpHandle h = Http::Download(url, "Downloads/song.ogg", [](const HttpResponse& 
 h.GetReceivedBytes(); h.GetTotalBytes();        // progress, safe from any thread
 ```
 
+### Saving to a file
+
+```cpp
+HttpHandle h = Http::Download(url, "Downloads/song.ogg", callback);
+
+// The same thing through the builder, with the other options available:
+Http::Send(HttpRequest(HttpVerb::Get, url)
+               .SaveTo(Http::ResolveDownloadPath("Downloads/song.ogg"))
+               .TimeoutMs(120000),
+           callback);
+```
+
+- `SaveTo(path)` makes the worker write the body to `path` instead of `HttpResponse::mBody`. It also raises `MaxBodyBytes` from 64 MiB to 2 GiB; call `MaxBodyBytes` after `SaveTo` to set a different limit.
+- `Http::Download` is `Get` plus `SaveTo(ResolveDownloadPath(path))`. `ResolveDownloadPath` leaves an absolute path alone and puts a relative one under `<project>/Saves/`.
+- The body is written to `path + ".part"` and renamed when the request succeeds. On any failure, including a non-2xx status and a cancel, the partial file is deleted and `GetFilePath()` is empty.
+- In the callback, `GetFilePath()` is the finished file, `GetBody()` is empty and `GetBodyBytes()` is the file size.
+- Missing folders in the path are created.
+
+### Progress
+
+```cpp
+uint32_t received = h.GetReceivedBytes();
+uint32_t total    = h.GetTotalBytes();     // 0 until the server says, or if it never does
+```
+
+Both are atomics shared with the worker (`HttpProgress` in `HttpHandle.h`) and can be read from any thread. They are 32 bit because PowerPC consoles have no 64 bit atomics, so they wrap past 4 GiB.
+
+### Assets from a response
+
+| Call | Result | Memory |
+| --- | --- | --- |
+| `GetTexture(maxSize = 0, mipmapped = true)` | `Texture*` decoded from the body, or from the file of a `SaveTo` response | Decoded RGBA: width x height x 4, plus a third with mips |
+| `GetSoundWave()` | `SoundWave*` with the whole sound decoded | Full PCM: about 10 MB per minute of 44.1 kHz stereo |
+| `GetSoundStream()` | `SoundWave*` that plays the file of a `SaveTo` response from disk | A read buffer |
+
+All three return `nullptr` on failure and log why. Each returned asset is registered with `AssetManager::RegisterTransientAsset`, so hold it in an `AssetRef` (`TextureRef`, `SoundWaveRef`): it is deleted by the next `RefSweep` once nothing refers to it.
+
+- `GetTexture` accepts any size on Vulkan. On the console backends a non-power-of-two image is scaled down to the nearest power of two, 1024 at most. `maxSize` scales the image so that neither side exceeds it, keeping its shape. Both use a box filter in `Texture::LoadFromMemory`.
+- `GetSoundWave` reads the format from the first bytes of the body (`RIFF`/`WAVE` or `OggS`); `Content-Type` is used only when neither matches. WAV must be 8 or 16 bit PCM. Ogg Vorbis must be mono or stereo and is decoded by `AUD_DecodeVorbisMemory`.
+- `GetSoundStream` calls `SoundWave::OpenFileStream`, described under [Streaming](#streaming).
+
 ### `HttpHandle` — cancellation
 
 ```cpp
@@ -320,11 +361,30 @@ To support a new platform:
 
 See `HttpBackend_Windows.cpp` (cleanest reference) and `HttpBackend_Dolphin.cpp` (most involved — manual HTTP/1.1 framing + mbedTLS).
 
+6. Hand each piece of the body to `outResponse.WriteBody(data, size)` as it is read, and call `outResponse.SetExpectedBodyBytes(n)` when the server gives a `Content-Length`. That is what makes a `SaveTo` request land on disk piece by piece and gives the handle its progress. A backend that fills `outResponse.MutableBody()` instead still works: `HttpClient` writes the buffered body to the file when the request ends, but the whole body is in memory until then and progress only jumps to the end.
+
+| Backend | Writes a `SaveTo` body as it arrives |
+| --- | --- |
+| Windows (WinHTTP) | Yes |
+| Linux and Mac (libcurl), Android, 3DS, Wii / GameCube | No: buffered, written once at the end |
+
 ## Streaming
 
-Not supported in v1. The current API buffers the whole response into `HttpResponse::body` and respects `MaxBodyBytes` to bound memory.
+There is no per-chunk callback for request code. What exists is narrower and covers the common needs:
 
-V2 will add an `HttpRequest::OnChunk(callback)` that streams body chunks as they arrive instead of buffering. The C++ surface will stay backwards-compatible — callers who don't set `OnChunk` get the buffered behaviour they have today.
+- **Body to disk:** `SaveTo` / `Http::Download`, above.
+- **Sound from disk:** `SoundWave::OpenFileStream(path, out)` reads only the header of a WAV or Ogg Vorbis file and marks the SoundWave as streaming from that file. Playing it goes through the same pump in `AudioManager.cpp` that plays packaged Streaming sounds: a slot in `sStreamingSources` feeds an `AUD_OpenStream` voice with chunks read by `SYS_FileRead` (WAV) or `AUD_ReadVorbisFile` (Ogg Vorbis). Loop, stop and is-playing work through the normal `AudioManager` calls. The pump is 2D only, has `kMaxStreamingSources` slots, and does not apply pitch or a start offset.
+
+```cpp
+SoundWave* music = NewTransientAsset<SoundWave>();
+if (SoundWave::OpenFileStream(path, *music))
+{
+    mMusic = music;                                   // SoundWaveRef member
+    AudioManager::PlaySound2D(music, 1.0f, 1.0f, 0.0f, true);
+}
+```
+
+The Ogg Vorbis readers are in `Audio/Audio.h`: `AUD_DecodeVorbisMemory` decodes a whole file held in memory, and `AUD_OpenVorbisFile` / `AUD_ReadVorbisFile` / `AUD_RewindVorbisFile` / `AUD_CloseVorbisFile` read one from disk a piece at a time. Unlike `AUD_DecodeVorbis`, which only reads the engine's own cooked data and asserts on anything else, these return failure on bad input and are safe on bytes from the network.
 
 ## Migration notes
 
@@ -345,6 +405,7 @@ If your code currently uses `Editor/AutoUpdater/HttpClient.h`:
 | Wii cert verification fails on every site              | CA bundle missing or stale. `curl -o External/CACerts/cacert.pem https://curl.se/ca/cacert.pem`.                                  |
 | HTTP works, HTTPS fails on Wii                         | mbedTLS initialised but `mbedtls_hardware_poll` returned no entropy. Confirm `HttpBackend_Dolphin.cpp` is compiled with TLS enabled. |
 | Response body unexpectedly small / truncated           | Hit `maxBodyBytes` cap. Bump it via `req.MaxBodyBytes(n)` for known-large responses.                                              |
+| A Quad shows white for a texture made at run time      | The texture is not registered with the asset manager, so `Quad::GetTexture` treats it as a dangling pointer and drops it. Create run-time assets with `NewTransientAsset<T>()` or call `RegisterTransientAsset`. |
 | `GetTexture()` returns nullptr                         | The body is not a PNG/JPG/TGA/BMP that stb_image can decode; the reason is logged as a warning. Any size is accepted: Vulkan uses it as is, console backends scale a non-power-of-two image down to the nearest power of two. |
 | Memory grows when running thousands of requests        | Each in-flight request holds its own `cancelFlag` shared_ptr + buffered body. Use `MaxBodyBytes` and let handles drop out of scope. |
 

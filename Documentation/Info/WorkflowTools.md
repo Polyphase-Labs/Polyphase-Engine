@@ -111,12 +111,15 @@ Counts what the open scene draws and compares it with a budget for the target yo
 - a node scaled to zero on an axis
 - a texture larger than the target allows, or not a power of two on a console target
 - a scene with no camera
+- changes saved for a node that a linked scene no longer has (see [Linked Scenes](LinkedScenes.md))
 
-Click a finding to select the node.
+Click a finding to select the node it is about. Long findings wrap, and hovering one shows which node a click selects.
 
 The budgets are starting points, not limits measured on hardware. Tick Edit budgets and set them to what your game can afford on each target. Texture memory is counted uncompressed, so a cooked console build usually uses less.
 
 ## Linked scenes
+
+The full guide is [Linked Scenes](LinkedScenes.md). In short:
 
 A scene placed inside another scene stays linked to it: edit the linked scene and every instance follows. What an instance changes for itself is an override, and overrides are kept across play, tab switches, saving and reopening.
 
@@ -130,7 +133,7 @@ Overrides are matched to their node by an id, so they survive renaming the node,
 
 Nodes can't be added under an instance. To change what it contains, open the linked scene, or choose Unlink Scene to turn the instance into ordinary nodes.
 
-When a node is deleted from the linked scene, overrides that pointed at it have nowhere to go. Scene Check lists them as problems until the scene is saved, at which point they are dropped.
+When a node is deleted from the linked scene, overrides that pointed at it have nowhere to go. Scene Check lists each one, names the missing node, suggests a rename when one sibling's name matches, and selects the node to fix when clicked. Saving the scene drops them.
 
 In the New Scene dialog, tick **Prefab (root node only)** for a scene meant to be placed inside others. It starts without a camera, sky, light or canvas, so instances don't bring their own.
 

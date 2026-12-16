@@ -38,6 +38,24 @@ Sig: `Audio.PlaySound2D(sound, volume=1, pitch=1, startTime=0, loop=false, prior
  - Arg: `boolean loop` Loop sound
  - Arg: `integer priority` Sound priority
 ---
+### OpenFileStream
+Open a WAV or Ogg Vorbis file on disk as a sound that plays from the file in small pieces. Nothing is decoded up front, so a long track costs a read buffer instead of its whole length in memory. Use it for music and other long audio, typically a file fetched with [`Http.Download`](../Networking/Http.md).
+
+The returned sound is played, stopped and queried with the same calls as any other `SoundWave`. A streamed sound is 2D only, ignores `pitch` and `startTime`, and only a few can play at the same time (four on desktop).
+
+Supported files: WAV with 8 or 16 bit PCM, and Ogg Vorbis, each mono or stereo.
+
+Sig: `sound = Audio.OpenFileStream(path)`
+ - Arg: `string path` Full path of the file
+ - Ret: `SoundWave sound` Streamed sound, or `nil` if the file is missing or not a supported format (the reason is logged)
+
+```lua
+local music = Audio.OpenFileStream(savedPath)
+if music then
+    Audio.PlaySound2D(music, 0.8, 1.0, 0.0, true)
+end
+```
+---
 ### PlaySound3D
 Play a sound at a position in 3D space.
 

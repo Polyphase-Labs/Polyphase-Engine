@@ -244,7 +244,7 @@ end)
 
 > Any image size works. On desktop the image is used as is; on console targets a non-power-of-two image is scaled down to the nearest power of two (1024 at most), so serve power-of-two art there if you need exact pixels.
 
-### Stream a sound effect
+### Play a downloaded sound effect
 
 ```lua
 Http.Get("https://cdn.example.com/sfx/bell.wav", function(r)
@@ -254,6 +254,66 @@ end)
 ```
 
 WAV decode supports 8/16-bit PCM, mono and stereo, any sample rate. Ogg Vorbis is supported in mono and stereo. The format is read from the file itself, so a wrong `Content-Type` from the server does not matter. The whole sound is decoded into memory: a three minute stereo track is about 30 MB.
+
+### Download music and play it from disk
+
+A long track should not be decoded into memory. Download it to a file, keep it as a cache, and stream it.
+
+```lua
+MusicPlayer = {}
+
+function MusicPlayer:Start()
+    self.handle = Http.Download("https://cdn.example.com/music/theme.ogg", "Music/theme.ogg", function(r)
+        self.handle = nil
+        if not r:IsSuccess() then
+            Log.Warning("Music download failed: " .. tostring(r:GetError() or r:GetStatus()))
+            return
+        end
+        self.music = r:GetSoundStream()
+        if self.music then
+            Audio.PlaySound2D(self.music, 0.8, 1.0, 0.0, true)   -- volume, pitch, start, loop
+        end
+    end)
+end
+
+function MusicPlayer:Tick(dt)
+    if self.handle then
+        local got, total = self.handle:GetProgress()
+        if total > 0 then
+            self.progressBar:SetScale(Vec(got / total, 1))
+        end
+    end
+end
+
+function MusicPlayer:Stop()
+    if self.handle then self.handle:Cancel() end
+    if self.music then Audio.StopSounds(self.music) end
+end
+```
+
+`r:GetFilePath()` is the full path of the saved file. Store it (in your save data, for example) and on a later run play the file without downloading again:
+
+```lua
+local music = Audio.OpenFileStream(savedPath)   -- nil if the file is gone or not a WAV / Ogg Vorbis
+if music then
+    Audio.PlaySound2D(music, 0.8, 1.0, 0.0, true)
+else
+    -- download it again
+end
+```
+
+### A grid of cover thumbnails
+
+Ask for the size you draw. Thirty 1024 pixel covers at full size are about 160 MB; at 128 pixels without mipmaps they are under 2 MB.
+
+```lua
+for i, song in ipairs(songs) do
+    Http.Get(song.coverUrl, function(r)
+        local tex = r:GetTexture(128, false)
+        if tex then covers[i]:SetTexture(tex) end
+    end)
+end
+```
 
 ### Cancel on scene change
 
@@ -316,6 +376,10 @@ end
 - **Treating cancelled callbacks as failures.** A cancelled request still calls your callback. Check `r:GetError() == "Cancelled"` before logging or retrying — it's not a real failure.
 
 - **Large downloads.** The whole response and the decoded texture or sound live in memory. Serve thumbnails at the size you draw them, and keep long music out of `GetSoundWave()`.
+
+- **Holding a texture or sound only in a local.** The asset is freed once nothing refers to it. Setting it on a widget or playing it keeps it alive; a value you plan to use later must be stored in a field such as `self.cover`.
+- **Expecting a streamed sound to behave like a loaded one.** A sound from `GetSoundStream()` ignores pitch and start time, is 2D only, and only a few play at once. `GetWaveDataSize()` is `0` for it because nothing is held in memory.
+- **Long downloads timing out.** The default timeout is 10 seconds. On Linux it covers the whole transfer, so give a large `Http.Request(...):SaveTo(path)` a longer `:Timeout(ms)`.
 
 ## See also
 
