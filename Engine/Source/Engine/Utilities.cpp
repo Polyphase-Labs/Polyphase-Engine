@@ -10,6 +10,7 @@
 #include "Assets/Scene.h"
 #include "Nodes/3D/StaticMesh3d.h"
 
+#include <algorithm>
 #include <iostream>
 #include <fstream>
 #include <ctype.h>
@@ -668,6 +669,88 @@ void GatherNonDefaultProperties(Node* node, std::vector<Property>& props, NodePt
     }
 }
 
+static uint64_t MixNodeIds(uint64_t outer, uint64_t inner)
+{
+    uint64_t x = outer ^ (inner + 0x9E3779B97F4A7C15ull + (outer << 6) + (outer >> 2));
+    x ^= x >> 30;
+    x *= 0xBF58476D1CE4E5B9ull;
+    x ^= x >> 27;
+    x *= 0x94D049BB133111EBull;
+    x ^= x >> 31;
+    return x != 0 ? x : 1;
+}
+
+uint64_t GetSubSceneNodeKey(Node* sceneRoot, Node* node)
+{
+    if (sceneRoot == nullptr || node == nullptr || node == sceneRoot)
+        return 0;
+
+    uint64_t key = node->GetPersistentUuid();
+    if (key == 0)
+        return 0;
+
+    for (Node* parent = node->GetParent(); parent != nullptr && parent != sceneRoot; parent = parent->GetParent())
+    {
+        if (parent->GetScene() != nullptr)
+        {
+            if (parent->GetPersistentUuid() == 0)
+                return 0;
+            key = MixNodeIds(parent->GetPersistentUuid(), key);
+        }
+    }
+    return key;
+}
+
+// chain holds the ids of the nested instance roots above `current`, outermost first.
+static Node* FindSubSceneNodeByKey(Node* current, uint64_t key, std::vector<uint64_t>& chain)
+{
+    for (uint32_t i = 0; i < current->GetNumChildren(); ++i)
+    {
+        Node* child = current->GetChild(i);
+        uint64_t childKey = child->GetPersistentUuid();
+        if (childKey != 0)
+        {
+            for (size_t c = chain.size(); c-- > 0;)
+                childKey = MixNodeIds(chain[c], childKey);
+            if (childKey == key)
+                return child;
+        }
+
+        const bool nested = child->GetScene() != nullptr && child->GetPersistentUuid() != 0;
+        if (nested)
+            chain.push_back(child->GetPersistentUuid());
+        Node* found = FindSubSceneNodeByKey(child, key, chain);
+        if (nested)
+            chain.pop_back();
+        if (found != nullptr)
+            return found;
+    }
+    return nullptr;
+}
+
+Node* FindSubSceneNode(Node* sceneRoot, uint64_t key, const std::string& path)
+{
+    if (sceneRoot == nullptr)
+        return nullptr;
+
+    if (key != 0)
+    {
+        std::vector<uint64_t> chain;
+        if (Node* found = FindSubSceneNodeByKey(sceneRoot, key, chain))
+            return found;
+    }
+
+    return path.empty() ? nullptr : ResolveNodePath(sceneRoot, path);
+}
+
+#if EDITOR
+std::vector<std::string>& GetUnresolvedSubSceneOverrides()
+{
+    static std::vector<std::string> sUnresolved;
+    return sUnresolved;
+}
+#endif
+
 // Pure structural walk from sceneRoot down to target, building a "/"-joined
 // child-name path. Bypasses FindRelativeNodePath/GetSubRoot entirely so it's
 // resilient to addon nodes with custom sub-root semantics. Returns "" only
@@ -722,6 +805,7 @@ void GatherSubSceneOverrides(Node* node, Node* sceneRoot, std::vector<SubSceneOv
         return;
 
     SubSceneOverride over;
+    over.mNodeKey = GetSubSceneNodeKey(sceneRoot, node);
     over.mPath = FindRelativeNodePath(sceneRoot, node);
 
     // FindRelativeNodePath can return "" inside a scene-linked sub-tree when
@@ -744,7 +828,7 @@ void GatherSubSceneOverrides(Node* node, Node* sceneRoot, std::vector<SubSceneOv
         BuildDescendantPath(sceneRoot, node, over.mPath);
     }
 
-    if (over.mPath == "")
+    if (over.mPath == "" && over.mNodeKey == 0)
     {
         // node really isn't a descendant of sceneRoot (e.g. a transient node
         // not yet parented). Still recurse so we don't miss its children.
@@ -755,7 +839,9 @@ void GatherSubSceneOverrides(Node* node, Node* sceneRoot, std::vector<SubSceneOv
         return;
     }
 
-    NodePtr defaultNode = ResolvePtr(ResolveNodePath(defaultSceneRoot, over.mPath));
+    // By id first, so a node renamed in the instance or in the linked scene is still
+    // matched to its counterpart; by path for scenes whose nodes predate ids.
+    NodePtr defaultNode = ResolvePtr(FindSubSceneNode(defaultSceneRoot, over.mNodeKey, over.mPath));
 
     if (defaultNode == nullptr)
     {
@@ -819,17 +905,24 @@ void ApplySubSceneOverride(Node* sceneRoot, const SubSceneOverride& over)
 {
     OCT_ASSERT(sceneRoot != nullptr);
 
-    if (over.mPath == "")
+    if (over.mPath == "" && over.mNodeKey == 0)
     {
         LogWarning("Invalid subscene override path");
         return;
     }
 
-    Node* dst = ResolveNodePath(sceneRoot, over.mPath);
+    Node* dst = FindSubSceneNode(sceneRoot, over.mNodeKey, over.mPath);
 
     if (dst == nullptr)
     {
-        LogWarning("Could not resolve sub scene override destination");
+        LogWarning("Sub-scene override for '%s' in '%s' has no target: the node no longer exists in the linked scene",
+                   over.mPath.c_str(), sceneRoot->GetName().c_str());
+#if EDITOR
+        std::vector<std::string>& unresolved = GetUnresolvedSubSceneOverrides();
+        const std::string entry = sceneRoot->GetName() + " : " + over.mPath;
+        if (unresolved.size() < 256 && std::find(unresolved.begin(), unresolved.end(), entry) == unresolved.end())
+            unresolved.push_back(entry);
+#endif
         return;
     }
 

@@ -504,6 +504,13 @@ void GamePreview::Render()
     edState->mViewportHeight = prevVpH;
     Renderer::Get()->EnableProxyRendering(prevProxy);
 
+    // A scene with no camera of its own was drawn through the editor camera, whose
+    // matrices now hold the preview's aspect ratio. Put the editor viewport's back.
+    if (selectedCamera == nullptr && world->GetActiveCamera() != nullptr)
+    {
+        world->GetActiveCamera()->ComputeMatrices();
+    }
+
     // Handle screenshot after render
     if (mScreenshotRequested)
     {

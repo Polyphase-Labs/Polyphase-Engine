@@ -1835,6 +1835,9 @@
     <ClCompile Include="Source\Editor\InputTester\InputTesterPanel.cpp">
       <Filter>Source Files\Editor\InputTester</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Editor\SceneTools\SubSceneOverrides.cpp">
+      <Filter>Source Files\Editor\SceneTools</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Editor\ScriptBookmarks.cpp">
       <Filter>Source Files\Editor</Filter>
     </ClCompile>
@@ -3587,6 +3590,9 @@
     </ClInclude>
     <ClInclude Include="Source\Editor\InputTester\InputTesterPanel.h">
       <Filter>Source Files\Editor\InputTester</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\SceneTools\SubSceneOverrides.h">
+      <Filter>Source Files\Editor\SceneTools</Filter>
     </ClInclude>
     <ClInclude Include="Source\Editor\SceneTools\SceneDiff.h">
       <Filter>Source Files\Editor\SceneTools</Filter>

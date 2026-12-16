@@ -968,6 +968,15 @@ NodePtr Node::Clone(bool recurse, bool instantiateLinkedScene, bool resolveNodeP
     if (srcScene != nullptr)
     {
         clonedNode = srcScene->Instantiate();
+
+        // The instance arrives with the linked scene's own root id. A copy is a
+        // different node, so it gets a fresh one (play-in-editor then copies the
+        // edit scene's ids over the whole clone).
+        if (clonedNode != nullptr)
+        {
+            clonedNode->SetPersistentUuid(0);
+            clonedNode->EnsurePersistentUuid();
+        }
     }
     else
     {
@@ -1723,6 +1732,9 @@ void Node::AddChild(Node* child, int32_t index)
         mParent != nullptr && 
         mScene != nullptr)
     {
+        // The editor refuses this in EXE_AttachNode; anything that still gets here
+        // should at least not do it silently.
+        LogWarning("'%s' is no longer linked to scene '%s': a child was added to it", GetName().c_str(), mScene.Get<Scene>()->GetName().c_str());
         BreakSceneLink();
     }
 #endif

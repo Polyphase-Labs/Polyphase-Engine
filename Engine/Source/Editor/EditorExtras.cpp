@@ -19,6 +19,7 @@
 #include "SceneTools/MeasureTool.h"
 #include "SceneTools/SceneSearch.h"
 #include "SceneTools/SceneDiff.h"
+#include "SceneTools/SubSceneOverrides.h"
 #include "GamePreview/GamePreview.h"
 #include "Hotkeys/EditorAction.h"
 #include "Hotkeys/EditorHotkeyMap.h"
@@ -349,6 +350,7 @@ void DrawNodeContextItems(Node* node)
         }
         SaveState();
     }
+    SubSceneOverrides::DrawNodeContextItems(node);
     SceneTools::DrawNodeContextItems(node);
     NodeMarks::Get()->DrawNodeContextItems(node);
     NodePresets::DrawNodeContextItems(node);
@@ -393,6 +395,7 @@ void DrawAssetContextItems(AssetStub* stub, AssetDir* dir)
 void DrawNodeRowDecoration(Node* node)
 {
     NodeMarks::Get()->DrawRowDecoration(node);
+    SubSceneOverrides::DrawRowDecoration(node);
 }
 
 void DrawEditMenu()

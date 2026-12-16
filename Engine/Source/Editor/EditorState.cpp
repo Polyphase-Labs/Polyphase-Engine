@@ -7,6 +7,7 @@
 #include <functional>
 #include "EditorState.h"
 #include "EditorExtras.h"
+#include "SceneTools/SubSceneOverrides.h"
 #include "EditorConstants.h"
 #include "EditorIcons.h"
 #include "EditorImgui.h"
@@ -1875,14 +1876,23 @@ static Node* FindDefaultCounterpart(EditorState* state, Node* node)
     {
         InspectorBuildDescendantPath(subRoot, node, path);
     }
-    if (path.empty())
+
+    const uint64_t key = GetSubSceneNodeKey(subRoot, node);
+    if (path.empty() && key == 0)
         return nullptr;
 
-    return ResolveNodePath(defaultRoot, path, defaultRoot);
+    return FindSubSceneNode(defaultRoot, key, path);
 }
 
 bool EditorState::IsPropertyOverridden(Node* node, const std::string& propName)
 {
+    // Where an instance sits and what it is called are set by the scene that places it.
+    if (node != nullptr && node->IsSceneLinked(false) &&
+        (propName == "Name" || propName == "Position" || propName == "Rotation"))
+    {
+        return false;
+    }
+
     Node* defaultNode = FindDefaultCounterpart(this, node);
     if (defaultNode == nullptr)
         return false;
@@ -2089,6 +2099,10 @@ void EditorState::OpenEditScene(int32_t idx)
     if (IsInsideProgressPump())
         return;
 
+    // A linked scene may have been edited in the tab being left.
+    InvalidateSubSceneDefaultCache();
+    SubSceneOverrides::Invalidate();
+
     // Shelve whatever we are working on.
     ShelveEditScene();
     
@@ -2156,6 +2170,8 @@ void EditorState::OpenEditScene(int32_t idx)
                 // Replace this scene-linked node with a newly instantiated version
                 // to make sure we grab new changes that have been made to the scene.
                 NodePtr newNode = node->GetScene()->Instantiate(); // node->Clone(true);
+                // The replacement is the same instance, not a new one.
+                newNode->SetPersistentUuid(node->GetPersistentUuid());
                 Node* parent = node->GetParent();
                 int32_t nodeIdx = parent->FindChildIndex(node);
 
@@ -2180,6 +2196,10 @@ void EditorState::OpenEditScene(int32_t idx)
 
                     if (newNode->GetScript())
                     {
+                        dstProps.clear();
+                        newNode->GatherProperties(dstProps);
+                        CopyPropertyValues(dstProps, srcProps);
+
                         std::vector<Property>& scriptProps = newNode->GetScript()->GetScriptProperties();
 
                         // Manually copy node path extras to ScriptProps

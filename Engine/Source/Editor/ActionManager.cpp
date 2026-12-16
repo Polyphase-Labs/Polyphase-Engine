@@ -71,6 +71,8 @@
 #include "Utilities.h"
 #include "EditorUtils.h"
 #include "EditorImgui.h"
+#include "NodePath.h"
+#include "SceneTools/SubSceneOverrides.h"
 #include "Timeline/TimelineActions.h"
 #include "Log.h"
 
@@ -6381,6 +6383,21 @@ void ActionManager::EXE_AttachNode(Node* node, Node* newParent, int32_t childInd
         return;
     }
 
+    // Adding a child to an instance used to break its link to the scene without a
+    // word, and undo did not bring the link back. Unlinking is a deliberate step.
+    if (newParent->IsSceneLinked() && node->GetParent() != newParent)
+    {
+        LogWarning("Can't add '%s' under '%s': it is a linked scene. Unlink the scene first.",
+                   node->GetName().c_str(), newParent->GetName().c_str());
+        if (!IsHeadless())
+        {
+            EditorShowAlert("Linked Scene",
+                "This node is an instance of a scene, so children can't be added to it here.\n\n"
+                "Open the scene to change its contents, or choose Unlink Scene to turn this instance into ordinary nodes.");
+        }
+        return;
+    }
+
     ActionAttachNode* action = new ActionAttachNode(node, newParent, childIndex, boneIndex, socketName);
     ActionManager::Get()->ExecuteAction(action);
 }
@@ -7557,6 +7574,11 @@ void ActionManager::SaveScene(bool saveAs)
         EditorProgress::SetStatus("Capturing scene...");
         scene->Capture(root);
         root->SetScene(scene);
+        GetUnresolvedSubSceneOverrides().clear();
+
+        // Instances of this scene elsewhere are compared against a cached copy of it.
+        GetEditorState()->InvalidateSubSceneDefaultCache(scene);
+        SubSceneOverrides::Invalidate();
 
         EditorProgress::SetStatus("Writing to disk...");
         AssetManager::Get()->SaveAsset(scene->GetName());
@@ -12289,6 +12311,8 @@ void ActionSpawnNodes::Execute()
                     NodePtr newNode = scene->Instantiate();
                     if (newNode != nullptr)
                     {
+                        newNode->SetPersistentUuid(0);
+                        newNode->EnsurePersistentUuid();
                         mNodes.push_back(newNode);
                     }
                 }
@@ -12666,36 +12690,114 @@ ActionResetScene::ActionResetScene(Node* node)
     OCT_ASSERT(mNode);
     OCT_ASSERT(mScene != nullptr);
 
-    // Save current properties for undo
-    mNode->GatherProperties(mPrevProperties);
+}
+
+// Writes `values` onto `node`. Twice when it has a script: assigning the script in the
+// first pass is what makes its fields exist for the second.
+static void WriteNodeProperties(Node* node, const std::vector<Property>& values)
+{
+    std::vector<Property> props;
+    node->GatherProperties(props);
+    CopyPropertyValues(props, values);
+
+    if (node->GetScript() != nullptr)
+    {
+        props.clear();
+        node->GatherProperties(props);
+        CopyPropertyValues(props, values);
+    }
 }
 
 void ActionResetScene::Execute()
 {
     Action::Execute();
 
+    mSaved.clear();
+
     Scene* scene = mScene.Get<Scene>();
     if (scene == nullptr)
         return;
 
-    const std::vector<Property>* sceneProps = scene->GetRootNodeProperties();
-    if (sceneProps == nullptr)
+    // Every node of the instance is compared with a fresh copy of the linked scene
+    // and put back to it wherever it differs.
+    NodePtr defaultRoot = scene->Instantiate();
+    if (defaultRoot == nullptr)
         return;
 
-    // Get current node properties and copy scene values over them
-    std::vector<Property> nodeProps;
-    mNode->GatherProperties(nodeProps);
-    CopyPropertyValues(nodeProps, *sceneProps);
+    auto revertNode = [&](Node* live, Node* def, bool isRoot)
+    {
+        std::vector<Property> liveProps;
+        std::vector<Property> defProps;
+        live->GatherProperties(liveProps);
+        def->GatherProperties(defProps);
+
+        std::vector<Property> toApply;
+        for (Property& prop : liveProps)
+        {
+            if (prop.mType == DatumType::Function)
+                continue;
+
+            // Where an instance sits and what it is called belong to the scene that
+            // places it, not to the linked scene.
+            if (isRoot && (prop.mName == "Name" || prop.mName == "Position" || prop.mName == "Rotation"))
+                continue;
+
+            Property* defProp = FindProperty(defProps, prop.mName);
+            if (defProp == nullptr || defProp->mType != prop.mType)
+                continue;
+            if (prop == *defProp)
+                continue;
+
+            SavedValue saved;
+            saved.mNode = ResolveWeakPtr<Node>(live);
+            saved.mValue.DeepCopy(prop, true);
+            mSaved.push_back(saved);
+
+            toApply.emplace_back();
+            toApply.back().DeepCopy(*defProp, true);
+        }
+
+        if (!toApply.empty())
+            WriteNodeProperties(live, toApply);
+    };
+
+    revertNode(mNode, defaultRoot.Get(), true);
+
+    std::vector<Node*> descendants;
+    mNode->Traverse([&](Node* node)
+    {
+        if (node != mNode)
+            descendants.push_back(node);
+        return true;
+    });
+
+    for (Node* node : descendants)
+    {
+        Node* def = FindSubSceneNode(defaultRoot.Get(), GetSubSceneNodeKey(mNode, node), FindRelativeNodePath(mNode, node));
+        if (def != nullptr && def->GetType() == node->GetType())
+            revertNode(node, def, false);
+    }
+
+    defaultRoot->Destroy();
 }
 
 void ActionResetScene::Reverse()
 {
     Action::Reverse();
 
-    // Restore the previous property values
-    std::vector<Property> nodeProps;
-    mNode->GatherProperties(nodeProps);
-    CopyPropertyValues(nodeProps, mPrevProperties);
+    // Put back each value the revert replaced, node by node.
+    for (size_t i = 0; i < mSaved.size();)
+    {
+        Node* node = mSaved[i].mNode.Get();
+        std::vector<Property> values;
+        size_t j = i;
+        for (; j < mSaved.size() && mSaved[j].mNode.Get() == node; ++j)
+            values.push_back(mSaved[j].mValue);
+
+        if (node != nullptr)
+            WriteNodeProperties(node, values);
+        i = j;
+    }
 }
 
 ActionSetInstanceColors::ActionSetInstanceColors(const std::vector<ActionSetInstanceColorsData>& data)
@@ -12910,6 +13012,9 @@ void ActionReplaceWithAsset::Execute()
                 NodePtr spawned = scene->Instantiate();
                 if (spawned == nullptr)
                     continue;
+
+                spawned->SetPersistentUuid(0);
+                spawned->EnsurePersistentUuid();
 
                 Node3D* orig3d = entry.mOriginal->As<Node3D>();
                 Node3D* spawned3d = spawned->As<Node3D>();

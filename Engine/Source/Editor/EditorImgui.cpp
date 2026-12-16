@@ -132,6 +132,7 @@
 #include "InputTester/InputTesterPanel.h"
 #include "EditorExtras.h"
 #include "SceneTools/SceneTools.h"
+#include "SceneTools/SubSceneOverrides.h"
 #include "TextureAtlas/TextureAtlasViewer.h"
 #include "VoxelSculpt/VoxelSculptManager.h"
 #include "TerrainSculpt/TerrainSculptManager.h"
@@ -308,6 +309,7 @@ static bool sNewSceneCreateCamera = true;
 static bool sNewSceneCreateSkybox = true;
 static bool sNewSceneCreateDirectionalLight = true;
 static bool sNewSceneCreateUICanvas = true;
+static bool sNewScenePrefab = false;
 static int32_t sZooColumns = 5;
 static float sZooSpacing = 3.0f;
 
@@ -550,6 +552,7 @@ static void RefreshUIDocuments()
 static void DrawScenePanel();
 static void DrawAssetsPanel();
 static void DrawPropertiesPanel();
+static void DrawPropertyLabelMenu(Object* owner, PropertyOwnerType ownerType, Node* ownerNode, Property& prop, bool isOverride);
 static void DrawScriptsPanel();
 static void DrawDirPickerTree(AssetDir* dir, AssetDir** selectedDir);
 
@@ -3628,24 +3631,7 @@ static void DrawPropertyList(Object* owner, std::vector<Property>& props)
 
             // Right-click the label → "Revert to Source" (only meaningful
             // for sub-scene-linked nodes where a source default exists).
-            if (ownerNode != nullptr &&
-                (ownerNode->IsSceneLinked(false) || ownerNode->IsSceneLinkedChild(false)))
-            {
-                if (ImGui::BeginPopupContextItem("##PropRevert"))
-                {
-                    if (!isOverride) ImGui::BeginDisabled();
-                    if (ImGui::MenuItem("Revert to Source"))
-                    {
-                        GetEditorState()->RevertPropertyToSource(ownerNode, prop.mName);
-                    }
-                    if (!isOverride) ImGui::EndDisabled();
-                    ImGui::EndPopup();
-                }
-            }
-            else
-            {
-                SceneTools::DrawPropertyContextMenu(owner, ownerType, prop);
-            }
+            DrawPropertyLabelMenu(owner, ownerType, ownerNode, prop, isOverride);
 
             if (kIndentWidth > 0.0f)
             {
@@ -3853,7 +3839,16 @@ static void DrawPropertyList(Object* owner, std::vector<Property>& props)
 
                 ImGui::SameLine();
                 const char* displayText = prop.mDisplayName.empty() ? prop.mName.c_str() : prop.mDisplayName.c_str();
+                if (isOverride) ImGui::PushStyleColor(ImGuiCol_Text, kOverrideColor);
                 ImGui::Text(displayText);
+                if (isOverride) ImGui::PopStyleColor();
+
+                // A lone checkbox draws its own label, so the label menu the other
+                // types get above is attached here.
+                if (prop.GetCount() == 1)
+                {
+                    DrawPropertyLabelMenu(owner, ownerType, ownerNode, prop, isOverride);
+                }
                 break;
             }
             case DatumType::String:
@@ -6482,7 +6477,7 @@ static void DrawScenePanel()
                 {
                     am->EXE_UnlinkScene(node->GetSubRoot());
                 }
-                if ((nodeSceneLinked || inSubScene) && ImGui::Selectable("Reset Scene"))
+                if ((nodeSceneLinked || inSubScene) && ImGui::Selectable("Revert All Overrides"))
                 {
                     am->EXE_ResetScene(node->GetSubRoot());
                 }
@@ -8352,12 +8347,20 @@ static bool DrawAssetsContextPopup(AssetStub* stub, AssetDir* dir)
             }
         }
 
+        Polyphase::Checkbox("Prefab (root node only)", &sNewScenePrefab);
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("For a scene that gets placed inside other scenes.\nIt starts without a camera, sky, light or canvas, so instances don't bring their own.");
+        }
+
+        if (sNewScenePrefab) ImGui::BeginDisabled();
         Polyphase::Checkbox("Create Camera", &sNewSceneCreateCamera);
         if (sNewSceneType != 0) {
             Polyphase::Checkbox("Create Skybox", &sNewSceneCreateSkybox);
             Polyphase::Checkbox("Create Directional Light", &sNewSceneCreateDirectionalLight);
             Polyphase::Checkbox("Create UI Canvas", &sNewSceneCreateUICanvas);
         }
+        if (sNewScenePrefab) ImGui::EndDisabled();
 
         if (ImGui::Button("Create"))
         {
@@ -8365,7 +8368,10 @@ static bool DrawAssetsContextPopup(AssetStub* stub, AssetDir* dir)
             if (sceneName.empty())
                 sceneName = "SC_Scene";
 
-            CreateNewScene(sceneName.c_str(), sNewSceneType, sNewSceneCreateCamera, sNewSceneCreateSkybox, sNewSceneCreateDirectionalLight, sNewSceneCreateUICanvas);
+            if (sNewScenePrefab)
+                CreateNewScene(sceneName.c_str(), sNewSceneType, false, false, false, false);
+            else
+                CreateNewScene(sceneName.c_str(), sNewSceneType, sNewSceneCreateCamera, sNewSceneCreateSkybox, sNewSceneCreateDirectionalLight, sNewSceneCreateUICanvas);
 
             ImGui::CloseCurrentPopup();
             closeContextPopup = true;
@@ -10150,6 +10156,33 @@ static void DrawSkeletalBoneRow(const std::vector<Bone>& bones,
     }
 }
 
+// Right-click menu on a property label. On a node of a linked scene it settles an
+// override either way; elsewhere it is the copy / paste / reset menu.
+static void DrawPropertyLabelMenu(Object* owner, PropertyOwnerType ownerType, Node* ownerNode, Property& prop, bool isOverride)
+{
+    if (ownerNode != nullptr &&
+        (ownerNode->IsSceneLinked(false) || ownerNode->IsSceneLinkedChild(false)))
+    {
+        if (ImGui::BeginPopupContextItem("##PropRevert"))
+        {
+            if (ImGui::MenuItem("Revert to Source", nullptr, false, isOverride))
+            {
+                GetEditorState()->RevertPropertyToSource(ownerNode, prop.mName);
+                SubSceneOverrides::Invalidate();
+            }
+            if (ImGui::MenuItem("Apply to Prefab", nullptr, false, isOverride))
+            {
+                SubSceneOverrides::ApplyPropertyToSource(ownerNode, prop.mName);
+            }
+            ImGui::EndPopup();
+        }
+    }
+    else
+    {
+        SceneTools::DrawPropertyContextMenu(owner, ownerType, prop);
+    }
+}
+
 static void DrawPropertiesPanel()
 {
     sObjectTabOpen = false;
@@ -10307,6 +10340,11 @@ static void DrawPropertiesPanel()
                     {
                         DrawAssetPackagingSection(stubForMeta->mPath, stubForMeta);
                     }
+                }
+
+                if (Node* overrideNode = obj->As<Node>())
+                {
+                    SubSceneOverrides::DrawInspectorSection(overrideNode);
                 }
 
                 std::vector<Property> props;

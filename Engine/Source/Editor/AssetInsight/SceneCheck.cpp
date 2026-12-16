@@ -4,6 +4,7 @@
 #include "AssetDatabase.h"
 
 #include "EditorExtras.h"
+#include "Utilities.h"
 #include "EditorState.h"
 #include "Preferences/JsonSettings.h"
 
@@ -224,6 +225,11 @@ void SceneCheck::Refresh()
         }
     }
     mTextures = (int32_t)textures.size();
+
+    for (const std::string& lost : GetUnresolvedSubSceneOverrides())
+    {
+        addIssue(true, nullptr, "Override on " + lost + " has no node to go to. The linked scene no longer has it, and saving drops the override");
+    }
 
     if (!hasCamera)
         addIssue(false, nullptr, "The scene has no camera. A fallback is used, and UI can lay out wrongly on some targets");

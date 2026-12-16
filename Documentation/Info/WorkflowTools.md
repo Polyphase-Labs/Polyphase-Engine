@@ -116,6 +116,24 @@ Click a finding to select the node.
 
 The budgets are starting points, not limits measured on hardware. Tick Edit budgets and set them to what your game can afford on each target. Texture memory is counted uncompressed, so a cooked console build usually uses less.
 
+## Linked scenes
+
+A scene placed inside another scene stays linked to it: edit the linked scene and every instance follows. What an instance changes for itself is an override, and overrides are kept across play, tab switches, saving and reopening.
+
+Overrides are matched to their node by an id, so they survive renaming the node, in the instance or in the linked scene. Scenes saved by an older editor still load; their overrides are matched by name until the scene is saved again.
+
+- **In the scene tree** a blue dot marks a node with overrides. The dot on the instance itself counts everything inside it.
+- **In Properties** an overridden property has a blue label, checkboxes included. Right-click the label for Revert to Source or Apply to Prefab.
+- **Linked Scene section** at the top of Properties lists every override of the instance, each with Revert and Apply, plus Revert All and Apply All to Prefab. Click an entry to select its node.
+- **Revert** puts the linked scene's value back and can be undone. Revert All (also on the instance's right-click menu) is one undo step, and leaves the instance's name, position and rotation alone.
+- **Apply to Prefab** writes the instance's value into the linked scene and saves it, so every instance gets it. It can't be undone. Other instances in the open scene that still held the old value are updated too. Close the linked scene's tab first if it is open; the editor refuses otherwise. References to other nodes are not applied.
+
+Nodes can't be added under an instance. To change what it contains, open the linked scene, or choose Unlink Scene to turn the instance into ordinary nodes.
+
+When a node is deleted from the linked scene, overrides that pointed at it have nowhere to go. Scene Check lists them as problems until the scene is saved, at which point they are dropped.
+
+In the New Scene dialog, tick **Prefab (root node only)** for a scene meant to be placed inside others. It starts without a camera, sky, light or canvas, so instances don't bring their own.
+
 ## Find in Scene
 
 Lists the nodes in the open scene that match what you fill in: part of the name, part of the node type (Light, StaticMesh, Audio), a tag, and a property condition such as `Radius > 10` or `Visible = false`. Leave the value empty to find every node that has the property at all.

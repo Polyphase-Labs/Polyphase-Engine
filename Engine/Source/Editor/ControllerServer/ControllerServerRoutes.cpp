@@ -1074,7 +1074,7 @@ void RegisterRoutes(void* appPtr, ControllerServer* server)
                     // next request against it.
                     return ErrorJson("Parent node not found: " + parentName).dump();
                 }
-                if (parent->IsSceneLinkedChild())
+                if (parent->IsSceneLinkedChild() || parent->IsSceneLinked())
                 {
                     return ErrorJson("Can't add a child inside a linked scene: " + parentName).dump();
                 }

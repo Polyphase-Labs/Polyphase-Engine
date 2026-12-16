@@ -888,7 +888,14 @@ protected:
 
     Node* mNode = nullptr;
     SceneRef mScene;
-    std::vector<Property> mPrevProperties;
+
+    // What each changed property held before the revert, for undo.
+    struct SavedValue
+    {
+        WeakPtr<Node> mNode;
+        Property mValue;
+    };
+    std::vector<SavedValue> mSaved;
 };
 
 struct ActionSetInstanceColorsData

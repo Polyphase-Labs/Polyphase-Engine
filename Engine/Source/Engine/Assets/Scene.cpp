@@ -12,6 +12,7 @@
 #include "Utilities.h"
 
 #include <new>
+#include <unordered_set>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -233,6 +234,10 @@ void Scene::LoadStream(Stream& stream, Platform platform)
             for (uint32_t o = 0; o < overs.size(); ++o)
             {
                 stream.ReadString(overs[o].mPath);
+                if (mVersion >= ASSET_VERSION_SUB_SCENE_OVERRIDE_KEY)
+                {
+                    overs[o].mNodeKey = stream.ReadUint64();
+                }
                 uint32_t numProps = stream.ReadUint32();
                 if (numProps > 65535)
                 {
@@ -424,6 +429,7 @@ void Scene::SaveStream(Stream& stream, Platform platform)
         for (auto& over : def.mSubSceneOverrides)
         {
             stream.WriteString(over.mPath);
+            stream.WriteUint64(over.mNodeKey);
             stream.WriteUint32((uint32_t)over.mProperties.size());
             for (uint32_t p = 0; p < over.mProperties.size(); ++p)
             {
@@ -604,6 +610,7 @@ NodePtr Scene::Instantiate()
         //LogDebug("Scene::Instantiate() - scene '%s' has %u nodeDefs", GetName().c_str(), (uint32_t)mNodeDefs.size());
 
         const uint32_t totalDefs = (uint32_t)mNodeDefs.size();
+        std::unordered_set<uint64_t> instanceRootIds;
         for (uint32_t i = 0; i < mNodeDefs.size(); ++i)
         {
 #if EDITOR
@@ -773,6 +780,14 @@ NodePtr Scene::Instantiate()
             // Apply subscene overrides if they exist
             if (mNodeDefs[i].mScene != nullptr)
             {
+                if (!instanceRootIds.insert(node->GetPersistentUuid()).second)
+                {
+                    uint64_t unique = (node->GetPersistentUuid() ^ 0xA5A5A5A55A5A5A5Aull) * 0x9E3779B97F4A7C15ull + i + 1;
+                    while (unique == 0 || !instanceRootIds.insert(unique).second)
+                        ++unique;
+                    node->SetPersistentUuid(unique);
+                }
+
                 for (auto& over : mNodeDefs[i].mSubSceneOverrides)
                 {
                     ApplySubSceneOverride(node, over);
@@ -787,7 +802,7 @@ NodePtr Scene::Instantiate()
                         // stored override omits the extra data.
                         if (IsNodeDatumType(prop.mType) && prop.mExtra != nullptr)
                         {
-                            Node* targ = ResolveNodePath(node, over.mPath);
+                            Node* targ = FindSubSceneNode(node, over.mNodeKey, over.mPath);
 
                             PendingNodePath path;
                             path.mNode = ResolvePtr<Node>(targ);

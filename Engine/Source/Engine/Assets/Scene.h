@@ -12,6 +12,11 @@ class World;
 
 struct SubSceneOverride
 {
+    // Identifies the target node inside the linked scene by its persistent id (see
+    // GetSubSceneNodeKey), so the override survives a rename on either side. Zero in
+    // scenes saved before ASSET_VERSION_SUB_SCENE_OVERRIDE_KEY; mPath is then the
+    // only way to find the node, and stays as the fallback when the key finds nothing.
+    uint64_t mNodeKey = 0;
     std::string mPath;
     std::vector<Property> mProperties;
     bool mOverrideColors = false;

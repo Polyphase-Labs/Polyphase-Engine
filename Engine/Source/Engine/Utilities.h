@@ -61,6 +61,21 @@ void GatherSubSceneOverrides(Node* node, Node* sceneRoot, std::vector<SubSceneOv
                              Node* defaultSceneRoot = nullptr);
 void ApplySubSceneOverride(Node* sceneRoot, const SubSceneOverride& over);
 
+// A stable id for `node` among the descendants of the scene instance `sceneRoot`:
+// its persistent id, folded with the id of every nested instance root between the
+// two. The same node in a fresh instance of the same scene gives the same key, and
+// two instances of one inner scene give different keys. Zero when the node has no id.
+uint64_t GetSubSceneNodeKey(Node* sceneRoot, Node* node);
+
+// The descendant of sceneRoot with that key; failing that, the one at `path`.
+Node* FindSubSceneNode(Node* sceneRoot, uint64_t key, const std::string& path);
+
+#if EDITOR
+// Overrides that named a node which no longer exists in the linked scene, as
+// "instance : path". Filled as scenes load; the editor shows and clears it.
+std::vector<std::string>& GetUnresolvedSubSceneOverrides();
+#endif
+
 void RemoveSpacesFromString(std::string& str);
 
 void AddDebugDraw(const DebugDraw& draw);

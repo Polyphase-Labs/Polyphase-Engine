@@ -225,8 +225,9 @@ struct AssetHeader {
 | 34 | `ASSET_VERSION_INPUT_PROMPT_STYLE` | InputPromptStyle asset |
 | 35 | `ASSET_VERSION_MATERIAL_LITE_UV_SOURCE` | MaterialLite UV source |
 | 36 | `ASSET_VERSION_SKELETAL_MESH_SECTIONS` | SkeletalMesh per-section material slots |
+| 44 | `ASSET_VERSION_SUB_SCENE_OVERRIDE_KEY` | `SubSceneOverride::mNodeKey`: overrides find their node by persistent id, name path as fallback |
 
-**Current:** `ASSET_VERSION_CURRENT = 36`
+**Current:** `ASSET_VERSION_CURRENT = 44` (see `Asset.h` for versions 37 to 43)
 
 ## Async Loading
 

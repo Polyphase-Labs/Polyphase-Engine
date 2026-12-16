@@ -2087,9 +2087,13 @@ void Renderer::RenderSecondScreen(World* world, Image* colorTarget, Image* depth
     // their vertex data from the primary slots.
     GetVulkanContext()->SetMultiBufferFrameOffset(0);
 
-    if (camera != nullptr)
+    // With no camera in the scene the pass falls back to the active (editor) camera.
+    // Its matrices were built for the editor viewport's aspect ratio, so they must be
+    // rebuilt for this target too or the image comes out stretched.
+    Camera3D* matrixCamera = (camera != nullptr) ? camera : world->GetActiveCamera();
+    if (matrixCamera != nullptr)
     {
-        camera->ComputeMatrices();
+        matrixCamera->ComputeMatrices();
     }
 
     GatherLightData(world);
