@@ -149,6 +149,8 @@ void RegisterPaletteCommands()
     palette->AddCommand("Toggle Panel: Notes", "Panels", []() { TogglePanel(Panel::Notes); });
     palette->AddCommand("Toggle Panel: Scene Check", "Panels", []() { TogglePanel(Panel::SceneCheck); });
     palette->AddCommand("Toggle Panel: Find in Scene", "Panels", []() { TogglePanel(Panel::SceneSearch); });
+    palette->AddCommand("Toggle Panel: Asset Grid", "Panels", []() { TogglePanel(Panel::AssetGrid); });
+    palette->AddCommand("Toggle Thumbnails in Asset Browser", "View", []() { ToggleThumbnailRows(); });
     palette->AddCommand("Find References of Selected Asset", "Tools", []() { ShowReferences(GetEditorState()->GetSelectedAssetStub()); });
 
     // Tools

@@ -19,9 +19,11 @@ namespace EditorExtras
         Notes,
         SceneCheck,
         SceneSearch,
+        AssetGrid,
     };
 
     void TogglePanel(Panel panel);
+    void ToggleThumbnailRows();
     void RegisterPaletteCommands();
 
     void DrawDocks();
@@ -41,6 +43,13 @@ namespace EditorExtras
 
     // Tooltip for the asset row that was just drawn, when it is hovered.
     void DrawAssetHoverPreview(AssetStub* stub);
+
+    // When thumbnail rows are on: draws the asset's picture, stays on the same line, and
+    // returns the row height to use. Returns 0 when they are off.
+    float DrawAssetRowThumbnail(AssetStub* stub);
+
+    // Offscreen passes (thumbnails). Called from the renderer once per frame.
+    void RenderOffscreen();
 
     // Frames the selected node in the 3D viewport on the next frame.
     void RequestFocusSelection();

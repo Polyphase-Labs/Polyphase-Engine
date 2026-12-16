@@ -35,6 +35,7 @@
 #include "GamePreview/GamePreview.h"
 #include "ControllerServer/EditorScreenshot.h"
 #include "AnimationBrowser/AnimationBrowser.h"
+#include "EditorExtras.h"
 #include "BoneMaskEditor/BoneMaskEditor.h"
 #endif
 
@@ -1920,6 +1921,8 @@ void Renderer::Render(World* world, int32_t screenIndex)
         {
             GetAnimationBrowser()->Render();
         }
+
+        EditorExtras::RenderOffscreen();
 
         if (GetBoneMaskEditor()->IsEnabled())
         {

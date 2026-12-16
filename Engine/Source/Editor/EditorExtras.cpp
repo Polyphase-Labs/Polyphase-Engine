@@ -11,6 +11,8 @@
 #include "AssetInsight/ReferencesPanel.h"
 #include "AssetInsight/StorageView.h"
 #include "AssetInsight/SceneCheck.h"
+#include "AssetInsight/AssetGrid.h"
+#include "AssetInsight/AssetThumbnails.h"
 #include "SceneTools/SceneTools.h"
 #include "SceneTools/NodeMarks.h"
 #include "SceneTools/NodePresets.h"
@@ -47,11 +49,13 @@
 #define NOTES_DOCK ICON_MATERIAL_SYMBOLS_NOTE_ADD_SHARP "  Notes"
 #define SCENE_CHECK_DOCK ICON_MATERIAL_SYMBOLS_WARNING "  Scene Check"
 #define SCENE_SEARCH_DOCK ICON_IC_BASELINE_SEARCH "  Find in Scene"
+#define ASSET_GRID_DOCK ICON_MATERIAL_SYMBOLS_IMAGE_SEARCH_SHARP "  Asset Grid"
 
 namespace EditorExtras
 {
 
 static bool sFocusRequested = false;
+static bool sThumbnailRows = false;
 
 // ---------------------------------------------------------------------------
 // Panel state that outlives the session: which panels are open, and which
@@ -84,6 +88,8 @@ static void SaveState()
     JsonSettings::SetBool(doc, "notesOpen", NodeMarks::Get()->mNotesVisible);
     JsonSettings::SetBool(doc, "sceneCheckOpen", GetSceneCheck()->mVisible);
     JsonSettings::SetBool(doc, "sceneSearchOpen", GetSceneSearch()->mVisible);
+    JsonSettings::SetBool(doc, "assetGridOpen", GetAssetGrid()->mVisible);
+    JsonSettings::SetBool(doc, "thumbnailRows", sThumbnailRows);
     JsonSettings::SetBool(doc, "playModeFrame", SceneTools::PlayModeTintEnabled());
 
     JsonSettings::SaveToFile(StatePath(), doc);
@@ -105,6 +111,8 @@ static void LoadState()
     NodeMarks::Get()->mNotesVisible = JsonSettings::GetBool(doc, "notesOpen", false);
     GetSceneCheck()->mVisible = JsonSettings::GetBool(doc, "sceneCheckOpen", false);
     GetSceneSearch()->mVisible = JsonSettings::GetBool(doc, "sceneSearchOpen", false);
+    GetAssetGrid()->mVisible = JsonSettings::GetBool(doc, "assetGridOpen", false);
+    sThumbnailRows = JsonSettings::GetBool(doc, "thumbnailRows", false);
     SceneTools::PlayModeTintEnabled() = JsonSettings::GetBool(doc, "playModeFrame", true);
 }
 
@@ -180,6 +188,7 @@ void DrawDocks()
     DrawDock(NOTES_DOCK, ASSETS_DOCK, NodeMarks::Get()->mNotesVisible, 0, []() { NodeMarks::Get()->DrawNotesPanel(); });
     DrawDock(SCENE_CHECK_DOCK, ASSETS_DOCK, GetSceneCheck()->mVisible, 0, []() { GetSceneCheck()->DrawContent(); });
     DrawDock(SCENE_SEARCH_DOCK, ASSETS_DOCK, GetSceneSearch()->mVisible, 0, []() { GetSceneSearch()->DrawContent(); });
+    DrawDock(ASSET_GRID_DOCK, ASSETS_DOCK, GetAssetGrid()->mVisible, 0, []() { GetAssetGrid()->DrawContent(); });
 
     ImGui::PopStyleColor();
 }
@@ -221,6 +230,7 @@ void TogglePanel(Panel panel)
     case Panel::Notes: NodeMarks::Get()->mNotesVisible = !NodeMarks::Get()->mNotesVisible; break;
     case Panel::SceneCheck: GetSceneCheck()->mVisible = !GetSceneCheck()->mVisible; break;
     case Panel::SceneSearch: GetSceneSearch()->mVisible = !GetSceneSearch()->mVisible; break;
+    case Panel::AssetGrid: GetAssetGrid()->mVisible = !GetAssetGrid()->mVisible; break;
     }
     SaveState();
 }
@@ -286,6 +296,11 @@ void DrawPanelsMenu()
         TogglePanel(Panel::SceneCheck);
     if (ImGui::MenuItem("Find in Scene", nullptr, GetSceneSearch()->mVisible))
         TogglePanel(Panel::SceneSearch);
+    if (ImGui::MenuItem("Asset Grid", nullptr, GetAssetGrid()->mVisible))
+        TogglePanel(Panel::AssetGrid);
+    ImGui::Separator();
+    if (ImGui::MenuItem("Thumbnails in Asset Browser", nullptr, sThumbnailRows))
+        ToggleThumbnailRows();
 }
 
 void DrawToolsMenu()
@@ -397,6 +412,35 @@ void DrawEditMenu()
 void OnBeforeSceneCapture()
 {
     SceneTools::EndIsolate();
+}
+
+void ToggleThumbnailRows()
+{
+    LoadState();
+    sThumbnailRows = !sThumbnailRows;
+    SaveState();
+}
+
+float DrawAssetRowThumbnail(AssetStub* stub)
+{
+    if (!sThumbnailRows || !AssetThumbnails::IsSupported(stub))
+        return 0.0f;
+
+    const float size = ImGui::GetTextLineHeight() * 2.6f;
+
+    // Rows scrolled out of view don't ask for a picture, so only what is on screen gets loaded.
+    ImTextureID image = ImGui::IsRectVisible(ImVec2(size, size)) ? AssetThumbnails::Get(stub) : (ImTextureID)0;
+    if (image != 0)
+        ImGui::Image(image, ImVec2(size, size));
+    else
+        ImGui::Dummy(ImVec2(size, size));
+    ImGui::SameLine();
+    return size;
+}
+
+void RenderOffscreen()
+{
+    AssetThumbnails::Render();
 }
 
 void RequestFocusSelection()

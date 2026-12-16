@@ -8756,7 +8756,13 @@ static void DrawAssetItems(AssetDir* dir, const std::string& filterLower)
         }
 
         ImGui::PushID(stub);
-        bool assetClicked = ImGui::Selectable(assetDispText.c_str(), isSelectedStub, ImGuiSelectableFlags_AllowDoubleClick);
+        // With thumbnails on, the row is as tall as the picture drawn in front of it.
+        const float thumbnailSize = EditorExtras::DrawAssetRowThumbnail(stub);
+        if (thumbnailSize > 0.0f)
+            ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
+        bool assetClicked = ImGui::Selectable(assetDispText.c_str(), isSelectedStub, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0.0f, thumbnailSize));
+        if (thumbnailSize > 0.0f)
+            ImGui::PopStyleVar();
         AlternatingRowBackground();
         if (assetClicked)
         {
