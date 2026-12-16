@@ -330,3 +330,12 @@ Uses DevkitPro toolchain (Makefile_GCN, Makefile_Wii, Makefile_3DS)
 10. Strip debug symbols
 11. Copy fresh executable to Packaged/Linux/
 ```
+
+## The prebuilt runtime
+
+A project with no native code of its own is packaged for Windows, Linux and Mac by copying a prebuilt engine runtime in as the game's executable (`Standalone/Build/Windows/x64/Release/Polyphase.exe` on Windows) rather than compiling one. Two checks keep that from going stale unnoticed:
+
+- **The build cache counts the runtime as an input.** The cache manifest tracks the project's files only, so `BuildData` also compares the runtime's time with the packaged executable's. A runtime rebuilt since the last package forces a rebuild even when the project is untouched.
+- **A runtime older than the editor is called out.** `DescribeStaleRuntime` compares the runtime with the running editor (the editor DLL in a Shared build). More than an hour apart, the build output carries a warning that engine changes are not in the game, with the fix: tick Force Rebuild or build the `Release` configuration.
+
+The usual way to hit this as an engine developer is to rebuild only an editor configuration and then package: Play in the editor has the change, the packaged game does not.

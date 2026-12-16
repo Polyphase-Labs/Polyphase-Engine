@@ -29,6 +29,7 @@
 #include <string>
 #include <functional>
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -616,6 +617,8 @@ static std::vector<MaterialLite*> ImportSceneMaterials(
 
     return materialList;
 }
+
+static std::string DescribeStaleRuntime(const std::string& runtimePath);
 
 void ActionManager::Create()
 {
@@ -2141,7 +2144,46 @@ void ActionManager::BuildData(Platform platform, bool embedded)
             GetEngineState()->mProjectDirectory + "Packaged/" +
                 ResolvePackageSubdir(mBuildState.mTargetId, platform) + "/");
 
-        if (cacheResult == BuildCacheResult::UpToDate)
+        // The manifest tracks the project's files, not the engine runtime that gets
+        // copied in as the game's executable. A runtime rebuilt since the last
+        // package has to count as a change, or the package keeps the old engine
+        // for as long as the project itself is untouched.
+        bool runtimeNewer = false;
+        std::string cachedRuntimePath;
+        if (cacheResult == BuildCacheResult::UpToDate && GetEngineState()->mStandalone &&
+            (platform == Platform::Windows || platform == Platform::Linux || platform == Platform::Mac))
+        {
+            const std::string runtimeDir = SYS_GetPolyphasePath() + "Standalone/Build/";
+            std::string runtimePath;
+            std::string packagedExt;
+            if (platform == Platform::Windows)
+            {
+                runtimePath = runtimeDir + "Windows/x64/" + (GetEngineConfig()->mPackageForSteam ? "ReleaseSteam/" : "Release/") + "Polyphase.exe";
+                packagedExt = ".exe";
+            }
+            else if (platform == Platform::Linux)
+            {
+                runtimePath = runtimeDir + "Linux/Polyphase.elf";
+                packagedExt = ".elf";
+            }
+            else
+            {
+                runtimePath = runtimeDir + "Mac/Polyphase.macho";
+                packagedExt = ".macho";
+            }
+
+            const std::string packagedExe = GetEngineState()->mProjectDirectory + "Packaged/" +
+                ResolvePackageSubdir(mBuildState.mTargetId, platform) + "/" + GetEngineState()->mProjectName + packagedExt;
+
+            std::error_code runtimeEc;
+            std::error_code packagedEc;
+            const auto runtimeTime = std::filesystem::last_write_time(std::filesystem::path(runtimePath), runtimeEc);
+            const auto packagedTime = std::filesystem::last_write_time(std::filesystem::path(packagedExe), packagedEc);
+            runtimeNewer = !runtimeEc && (packagedEc || runtimeTime > packagedTime);
+            cachedRuntimePath = runtimePath;
+        }
+
+        if (cacheResult == BuildCacheResult::UpToDate && !runtimeNewer)
         {
             LogDebug("Build cache: up to date, skipping rebuild.");
 
@@ -2294,11 +2336,23 @@ void ActionManager::BuildData(Platform platform, bool embedded)
                     mShowBuildModal = true;
                     AppendBuildOutput("Build cache: all files unchanged, skipping rebuild.\n");
                     AppendBuildOutput("Output: " + outputPath + "\n");
+                    if (!cachedRuntimePath.empty())
+                    {
+                        const std::string staleWarning = DescribeStaleRuntime(cachedRuntimePath);
+                        if (!staleWarning.empty())
+                        {
+                            AppendBuildOutput(staleWarning);
+                        }
+                    }
                     mBuildState.mComplete.store(true);
                     mBuildState.mSuccess.store(false); // Prevent auto-finalize
                 }
             }
             return;
+        }
+        else if (runtimeNewer)
+        {
+            LogDebug("Build cache: the engine runtime is newer than the packaged game, rebuilding.");
         }
         else
         {
@@ -2375,6 +2429,38 @@ void ActionManager::BuildData(Platform platform, bool embedded)
 bool ActionManager::IsBuildRunning() const
 {
     return mBuildPending || mBuildState.mRunning.load() || (mShowBuildModal && !mBuildState.mComplete.load());
+}
+
+// Packaging copies a prebuilt engine runtime into the game. When that runtime is
+// older than the editor doing the packaging, the game runs without the engine
+// changes the editor has. Returns the warning to show, or "" when there is none.
+static std::string DescribeStaleRuntime(const std::string& runtimePath)
+{
+    std::error_code ec;
+    const std::filesystem::path editorExe(SYS_GetExecutablePath());
+    std::filesystem::file_time_type editorTime = std::filesystem::last_write_time(editorExe, ec);
+    if (ec)
+        return "";
+
+    // A Shared editor is a small launcher; the engine is in the DLL beside it.
+    std::error_code dllEc;
+    const auto dllTime = std::filesystem::last_write_time(editorExe.parent_path() / "PolyphaseEditor.dll", dllEc);
+    if (!dllEc && dllTime > editorTime)
+        editorTime = dllTime;
+
+    const auto runtimeTime = std::filesystem::last_write_time(std::filesystem::path(runtimePath), ec);
+    if (ec || editorTime - runtimeTime <= std::chrono::hours(1))
+        return "";
+
+    const long long days = (std::chrono::duration_cast<std::chrono::hours>(editorTime - runtimeTime).count() + 12) / 24;
+    const std::string age = days >= 1 ? (std::to_string(days) + (days == 1 ? " day" : " days")) : std::string("more than an hour");
+    LogWarning("[BUILD] Packaging a game runtime %s older than the editor: %s", age.c_str(), runtimePath.c_str());
+
+    return "WARNING: the game runtime in this package is " + age + " older than this editor.\n"
+           "  " + runtimePath + "\n"
+           "  Engine changes made since it was built are NOT in the game, so it can behave\n"
+           "  differently from Play in the editor. Tick Force Rebuild, or build the Release\n"
+           "  configuration, to update it.\n";
 }
 
 void ActionManager::AppendBuildOutput(const std::string& text)
@@ -3343,6 +3429,15 @@ void ActionManager::BuildPhase1()
         // mForceRebuild was cleared.
         needCompile = mBuildState.mForceCompile
             || !SYS_DoesFileExist(prebuiltExePath.c_str(), false);
+
+        if (!needCompile)
+        {
+            const std::string staleWarning = DescribeStaleRuntime(prebuiltExePath);
+            if (!staleWarning.empty())
+            {
+                AppendBuildOutput(staleWarning);
+            }
+        }
     }
 
     mBuildState.mNeedCompile = needCompile;
