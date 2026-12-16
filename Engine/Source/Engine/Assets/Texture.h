@@ -44,7 +44,8 @@ public:
 
     // Decode an in-memory PNG/JPG/TGA/BMP buffer into `out` and Create() it.
     // Runtime-safe (used by HTTP responses to materialise textures from URLs).
-    // Returns false on decode failure or unsupported dimensions.
+    // Any size on Vulkan; on the console backends a non-power-of-two image is
+    // scaled down to the nearest power of two. Returns false on decode failure.
     static bool LoadFromMemory(const uint8_t* data, size_t size, Texture& out);
 
     void SetMipmapped(bool mipmapped);

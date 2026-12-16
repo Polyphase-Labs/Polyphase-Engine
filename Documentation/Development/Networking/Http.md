@@ -104,7 +104,7 @@ r.GetFinalUrl();                                // URL after any redirects
 
 // Asset decoders — return nullptr on failure.
 Texture*   t = r.GetTexture();                  // PNG/JPG/TGA/BMP via stb_image
-SoundWave* s = r.GetSoundWave();                // WAV today; OGG planned
+SoundWave* s = r.GetSoundWave();                // WAV (8/16-bit PCM) or Ogg Vorbis
 ```
 
 ### `HttpHandle` — cancellation
@@ -338,7 +338,7 @@ If your code currently uses `Editor/AutoUpdater/HttpClient.h`:
 | Wii cert verification fails on every site              | CA bundle missing or stale. `curl -o External/CACerts/cacert.pem https://curl.se/ca/cacert.pem`.                                  |
 | HTTP works, HTTPS fails on Wii                         | mbedTLS initialised but `mbedtls_hardware_poll` returned no entropy. Confirm `HttpBackend_Dolphin.cpp` is compiled with TLS enabled. |
 | Response body unexpectedly small / truncated           | Hit `maxBodyBytes` cap. Bump it via `req.MaxBodyBytes(n)` for known-large responses.                                              |
-| `GetTexture()` returns nullptr on a valid PNG          | Texture::LoadFromMemory rejects non-power-of-two dimensions for runtime safety. Provide a PoT image (64×64, 128×128, …).           |
+| `GetTexture()` returns nullptr                         | The body is not a PNG/JPG/TGA/BMP that stb_image can decode; the reason is logged as a warning. Any size is accepted: Vulkan uses it as is, console backends scale a non-power-of-two image down to the nearest power of two. |
 | Memory grows when running thousands of requests        | Each in-flight request holds its own `cancelFlag` shared_ptr + buffered body. Use `MaxBodyBytes` and let handles drop out of scope. |
 
 ## See also

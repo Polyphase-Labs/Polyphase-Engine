@@ -723,22 +723,70 @@ bool Texture::LoadFromMemory(const uint8_t* data, size_t size, Texture& out)
 
     if (pixels == nullptr || texWidth <= 0 || texHeight <= 0)
     {
+        const char* reason = stbi_failure_reason();
+        LogWarning("Texture::LoadFromMemory: could not decode %u bytes as an image (%s)",
+                   (uint32_t)size, reason != nullptr ? reason : "unknown format");
         if (pixels != nullptr) stbi_image_free(pixels);
         return false;
     }
 
-    if (!Maths::IsPowerOfTwo(texWidth) || !Maths::IsPowerOfTwo(texHeight))
-    {
-        // Power-of-two is required by some platform backends (e.g. GX/C3D).
-        // Reject non-PoT dimensions so callers know to resize beforehand.
-        stbi_image_free(pixels);
-        return false;
-    }
+    // Most images on the web are not power-of-two. Vulkan takes them as they are;
+    // the console backends (GX, C3D, GU, GS) need power-of-two, so there the image
+    // is scaled down to the nearest one that fits rather than refused.
+    int dstWidth = texWidth;
+    int dstHeight = texHeight;
+#if !API_VULKAN
+    const int kMaxRuntimeSize = 1024;
+    dstWidth = 1;
+    dstHeight = 1;
+    while (dstWidth * 2 <= texWidth && dstWidth * 2 <= kMaxRuntimeSize) dstWidth *= 2;
+    while (dstHeight * 2 <= texHeight && dstHeight * 2 <= kMaxRuntimeSize) dstHeight *= 2;
+#endif
 
-    const uint32_t imageSize = (uint32_t)(texWidth * texHeight * 4);
+    const uint32_t imageSize = (uint32_t)(dstWidth * dstHeight * 4);
     out.mPixels.resize(imageSize);
-    memcpy(out.mPixels.data(), pixels, imageSize);
+    if (dstWidth == texWidth && dstHeight == texHeight)
+    {
+        memcpy(out.mPixels.data(), pixels, imageSize);
+    }
+    else
+    {
+        // Box filter: every destination pixel averages the source block it covers.
+        for (int y = 0; y < dstHeight; ++y)
+        {
+            const int y0 = y * texHeight / dstHeight;
+            const int y1 = glm::max(y0 + 1, (y + 1) * texHeight / dstHeight);
+            for (int x = 0; x < dstWidth; ++x)
+            {
+                const int x0 = x * texWidth / dstWidth;
+                const int x1 = glm::max(x0 + 1, (x + 1) * texWidth / dstWidth);
+
+                uint32_t sum[4] = { 0, 0, 0, 0 };
+                for (int sy = y0; sy < y1; ++sy)
+                {
+                    const stbi_uc* row = pixels + (size_t(sy) * texWidth + x0) * 4;
+                    for (int sx = x0; sx < x1; ++sx, row += 4)
+                    {
+                        sum[0] += row[0];
+                        sum[1] += row[1];
+                        sum[2] += row[2];
+                        sum[3] += row[3];
+                    }
+                }
+
+                const uint32_t count = uint32_t((y1 - y0) * (x1 - x0));
+                uint8_t* dst = out.mPixels.data() + (size_t(y) * dstWidth + x) * 4;
+                dst[0] = uint8_t(sum[0] / count);
+                dst[1] = uint8_t(sum[1] / count);
+                dst[2] = uint8_t(sum[2] / count);
+                dst[3] = uint8_t(sum[3] / count);
+            }
+        }
+    }
     stbi_image_free(pixels);
+
+    texWidth = dstWidth;
+    texHeight = dstHeight;
 
     out.mWidth        = (uint32_t)texWidth;
     out.mHeight       = (uint32_t)texHeight;

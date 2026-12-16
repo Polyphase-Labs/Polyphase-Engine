@@ -108,8 +108,8 @@ Passed to your callback. Every method below is non-blocking and safe to call mul
 | `:GetHeaders()`         | Lua table of all response headers, name → value.                                                         |
 | `:GetFinalUrl()`        | URL after following any redirects.                                                                       |
 | `:GetJson()`            | Lua table parsed from a JSON body. Returns `nil, errMessage` on parse failure.                           |
-| `:GetTexture()`         | New `Texture` asset decoded from a PNG/JPG body. `nil` on failure (incl. non-power-of-two dimensions).   |
-| `:GetSoundWave()`       | New `SoundWave` asset decoded from a WAV body. `nil` on failure. (OGG support is planned.)               |
+| `:GetTexture()`         | New `Texture` asset decoded from a PNG/JPG body. `nil` on failure; the reason is logged. Any image size works. |
+| `:GetSoundWave()`       | New `SoundWave` asset decoded from a WAV or Ogg Vorbis body. `nil` on failure; the reason is logged. |
 
 ### `:GetJson()` shapes
 
@@ -215,7 +215,7 @@ Http.Get(player.avatarUrl, function(r)
 end)
 ```
 
-> Texture decode requires power-of-two image dimensions. For arbitrary user uploads, host them as 64×64, 128×128, 256×256, etc., or run them through a resize pipeline before serving.
+> Any image size works. On desktop the image is used as is; on console targets a non-power-of-two image is scaled down to the nearest power of two (1024 at most), so serve power-of-two art there if you need exact pixels.
 
 ### Stream a sound effect
 
@@ -226,7 +226,7 @@ Http.Get("https://cdn.example.com/sfx/bell.wav", function(r)
 end)
 ```
 
-WAV decode supports 8/16-bit PCM, mono and stereo, any sample rate. OGG runtime decode is planned.
+WAV decode supports 8/16-bit PCM, mono and stereo, any sample rate. Ogg Vorbis is supported in mono and stereo. The format is read from the file itself, so a wrong `Content-Type` from the server does not matter. The whole sound is decoded into memory: a three minute stereo track is about 30 MB.
 
 ### Cancel on scene change
 
@@ -288,7 +288,7 @@ end
 
 - **Treating cancelled callbacks as failures.** A cancelled request still calls your callback. Check `r:GetError() == "Cancelled"` before logging or retrying — it's not a real failure.
 
-- **Power-of-two textures.** `GetTexture()` rejects non-PoT dimensions for runtime safety on consoles. Pre-resize content to PoT or use square 256/512/1024 source images.
+- **Large downloads.** The whole response and the decoded texture or sound live in memory. Serve thumbnails at the size you draw them, and keep long music out of `GetSoundWave()`.
 
 ## See also
 

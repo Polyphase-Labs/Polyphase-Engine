@@ -495,42 +495,54 @@ bool SoundWave::LoadFromMemory(const uint8_t* data, size_t size, const char* for
         return false;
     }
 
-    // Detect format. RIFF/WAVE = WAV, "OggS" at offset 0 = OGG. Hint wins.
+    // The bytes decide: RIFF/WAVE = WAV, "OggS" at offset 0 = OGG. A server's
+    // Content-Type is often wrong or generic, so the hint only breaks a tie.
     bool isWav = false;
     bool isOgg = false;
-    if (formatHint != nullptr && *formatHint != '\0')
+    if (memcmp(data, "RIFF", 4) == 0 && memcmp(data + 8, "WAVE", 4) == 0)
+    {
+        isWav = true;
+    }
+    else if (memcmp(data, "OggS", 4) == 0)
+    {
+        isOgg = true;
+    }
+    else if (formatHint != nullptr && *formatHint != '\0')
     {
         isWav = (strcmp(formatHint, "wav") == 0);
         isOgg = (strcmp(formatHint, "ogg") == 0);
     }
-    if (!isWav && !isOgg)
-    {
-        if (size >= 12
-            && memcmp(data, "RIFF", 4) == 0
-            && memcmp(data + 8, "WAVE", 4) == 0)
-        {
-            isWav = true;
-        }
-        else if (size >= 4 && memcmp(data, "OggS", 4) == 0)
-        {
-            isOgg = true;
-        }
-    }
 
     if (isOgg)
     {
-        // OGG runtime decode is not currently supported via this entry point —
-        // AUD_DecodeVorbis takes a Stream& but allocates and parses inside the
-        // engine audio module which itself depends on the cooked-asset format.
-        // Until the audio module exposes a memory-buffer entry point, callers
-        // who need OGG-from-bytes should construct an Asset and route through
-        // LoadStream(Stream(..)) instead.
-        LogWarning("SoundWave::LoadFromMemory does not yet support OGG. Use WAV.");
-        return false;
+        std::vector<uint8_t> pcm;
+        uint32_t numChannels = 0;
+        uint32_t sampleRate = 0;
+        if (!AUD_DecodeVorbisMemory(data, size, pcm, numChannels, sampleRate))
+        {
+            LogWarning("SoundWave::LoadFromMemory: not a mono or stereo Ogg Vorbis file, or it is damaged");
+            return false;
+        }
+
+        out.mWaveDataSize = (uint32_t)pcm.size();
+        out.mWaveData     = (uint8_t*)SYS_AlignedMalloc(out.mWaveDataSize, 32);
+        memcpy(out.mWaveData, pcm.data(), pcm.size());
+
+        out.mNumChannels   = numChannels;
+        out.mBitsPerSample = 16;
+        out.mSampleRate    = sampleRate;
+        out.mNumSamples    = (uint32_t)(pcm.size() / 2);
+        out.mBlockAlign    = numChannels * 2;
+        out.mByteRate      = sampleRate * numChannels * 2;
+
+        AUD_ProcessWaveBuffer(&out);
+        out.Create();
+        return true;
     }
 
     if (!isWav)
     {
+        LogWarning("SoundWave::LoadFromMemory: %u bytes that are neither WAV nor Ogg Vorbis", (uint32_t)size);
         return false;
     }
 

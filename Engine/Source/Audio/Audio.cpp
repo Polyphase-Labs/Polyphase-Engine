@@ -13,6 +13,7 @@
 #include <math.h>
 
 #include <vorbis/vorbisenc.h>
+#include <vorbis/vorbisfile.h>
 
 // --- Audio analysis (RMS / loudness / FFT-based band magnitude + spectrum). ---
 // Resolves voice → PCM source via AudioManager, then delegates math to AudioAnalysis.
@@ -567,3 +568,103 @@ void AUD_DecodeVorbis(Stream& inStream, Stream& outStream, PcmFormat format)
     LogDebug("Decoded Vorbis: %d bytes -> %d bytes", inStream.GetSize(), outStream.GetSize());
 }
 
+
+struct VorbisMemorySource
+{
+    const uint8_t* mData = nullptr;
+    size_t mSize = 0;
+    size_t mPos = 0;
+};
+
+static size_t VorbisMemoryRead(void* dst, size_t size, size_t count, void* user)
+{
+    VorbisMemorySource* src = (VorbisMemorySource*)user;
+    if (size == 0)
+        return 0;
+
+    size_t items = (src->mSize - src->mPos) / size;
+    if (items > count)
+        items = count;
+
+    memcpy(dst, src->mData + src->mPos, items * size);
+    src->mPos += items * size;
+    return items;
+}
+
+static int VorbisMemorySeek(void* user, ogg_int64_t offset, int whence)
+{
+    VorbisMemorySource* src = (VorbisMemorySource*)user;
+    ogg_int64_t base = 0;
+    if (whence == SEEK_CUR) base = (ogg_int64_t)src->mPos;
+    else if (whence == SEEK_END) base = (ogg_int64_t)src->mSize;
+
+    const ogg_int64_t target = base + offset;
+    if (target < 0 || target > (ogg_int64_t)src->mSize)
+        return -1;
+
+    src->mPos = (size_t)target;
+    return 0;
+}
+
+static long VorbisMemoryTell(void* user)
+{
+    return (long)((VorbisMemorySource*)user)->mPos;
+}
+
+bool AUD_DecodeVorbisMemory(const uint8_t* data, size_t size, std::vector<uint8_t>& outPcm,
+                            uint32_t& outNumChannels, uint32_t& outSampleRate)
+{
+    outPcm.clear();
+    outNumChannels = 0;
+    outSampleRate = 0;
+
+    if (data == nullptr || size == 0)
+        return false;
+
+    VorbisMemorySource src;
+    src.mData = data;
+    src.mSize = size;
+
+    ov_callbacks callbacks;
+    callbacks.read_func = VorbisMemoryRead;
+    callbacks.seek_func = VorbisMemorySeek;
+    callbacks.close_func = nullptr;
+    callbacks.tell_func = VorbisMemoryTell;
+
+    OggVorbis_File file;
+    if (ov_open_callbacks(&src, &file, nullptr, 0, callbacks) != 0)
+        return false;
+
+    vorbis_info* info = ov_info(&file, -1);
+    if (info == nullptr || info->channels < 1 || info->channels > 2 || info->rate <= 0)
+    {
+        ov_clear(&file);
+        return false;
+    }
+
+    outNumChannels = (uint32_t)info->channels;
+    outSampleRate = (uint32_t)info->rate;
+
+    const ogg_int64_t totalFrames = ov_pcm_total(&file, -1);
+    if (totalFrames > 0)
+        outPcm.reserve((size_t)totalFrames * outNumChannels * 2);
+
+    char chunk[4096];
+    int section = 0;
+    for (;;)
+    {
+        // Little endian, 16 bit, signed: the layout the engine keeps PCM in on every platform.
+        const long read = ov_read(&file, chunk, sizeof(chunk), 0, 2, 1, &section);
+        if (read == 0)
+            break;
+        if (read == OV_HOLE)
+            continue;
+        if (read < 0)
+            break;
+
+        outPcm.insert(outPcm.end(), (uint8_t*)chunk, (uint8_t*)chunk + read);
+    }
+
+    ov_clear(&file);
+    return !outPcm.empty();
+}

@@ -53,7 +53,8 @@ public:
     // the lifetime via AssetRef in normal use.
     Texture*   GetTexture() const;
 
-    // Decode the body as a WAV or OGG sound. Format detected via magic bytes.
+    // Decode the body as a WAV (8/16 bit PCM) or Ogg Vorbis (mono/stereo) sound.
+    // Format detected via magic bytes; Content-Type is only a fallback.
     // Returns nullptr on failure.
     SoundWave* GetSoundWave() const;
 

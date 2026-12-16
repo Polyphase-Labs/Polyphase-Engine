@@ -2,6 +2,8 @@
 
 #include "EngineTypes.h"
 
+#include <vector>
+
 class Stream;
 class SoundWave;
 class Audio3D;
@@ -94,3 +96,9 @@ void  AUD_GetStreamSpectrum    (uint32_t streamId, float startHz, float endHz,
 // Platform Independent
 void AUD_EncodeVorbis(Stream& inStream, Stream& outStream, PcmFormat format);
 void AUD_DecodeVorbis(Stream& inStream, Stream& outStream, PcmFormat format);
+
+// Decodes a whole Ogg Vorbis file held in memory to interleaved 16 bit little endian
+// PCM. Unlike AUD_DecodeVorbis it reads the format from the file and returns false on
+// bad data instead of asserting, so it is safe on bytes that came off the network.
+bool AUD_DecodeVorbisMemory(const uint8_t* data, size_t size, std::vector<uint8_t>& outPcm,
+                            uint32_t& outNumChannels, uint32_t& outSampleRate);

@@ -23,10 +23,10 @@ public:
 
     void SetPcmData(uint8_t* data, uint32_t size, uint32_t numSamples, uint32_t bitsPerSample, uint32_t numChannels, uint32_t sampleRate);
 
-    // Decode an in-memory WAV (or OGG, when AUD_DecodeVorbis is available)
+    // Decode an in-memory WAV (8 or 16 bit PCM) or Ogg Vorbis (mono or stereo)
     // buffer into `out` and Create() it. Format detected via magic bytes:
-    // RIFF/WAVE for WAV, "OggS" for OGG. Pass formatHint = "wav"/"ogg" to
-    // skip detection. Runtime-safe.
+    // RIFF/WAVE for WAV, "OggS" for OGG. formatHint ("wav"/"ogg") is only used
+    // when the bytes match neither. Runtime-safe.
     static bool LoadFromMemory(const uint8_t* data, size_t size, const char* formatHint, SoundWave& out);
 
     void SetVolumeMultiplier(float volume);
