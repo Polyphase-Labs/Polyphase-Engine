@@ -29,6 +29,12 @@ public:
     // when the bytes match neither. Runtime-safe.
     static bool LoadFromMemory(const uint8_t* data, size_t size, const char* formatHint, SoundWave& out);
 
+    // Set `out` up to play a WAV (8/16 bit PCM) or Ogg Vorbis file from disk in
+    // small chunks. Only the header is read here; nothing is decoded up front,
+    // so a long track costs a read buffer rather than its whole PCM. Plays
+    // through the same calls as any other sound. 2D only, and at most a few at once.
+    static bool OpenFileStream(const std::string& path, SoundWave& out);
+
     void SetVolumeMultiplier(float volume);
     float GetVolumeMultiplier() const;
 
@@ -47,6 +53,9 @@ public:
     bool IsStreaming() const { return mStreaming; }
     uint64_t GetStreamPcmOffset() const { return mStreamPcmOffset; }
     uint32_t GetStreamPcmSize() const { return mStreamPcmSize; }
+    // Set when the PCM comes from a loose file (OpenFileStream) rather than the asset's .oct.
+    const std::string& GetStreamFilePath() const { return mStreamFilePath; }
+    bool IsStreamVorbis() const { return mStreamVorbis; }
 
     uint32_t GetNumChannels() const;
     uint32_t GetBitsPerSample() const;
@@ -98,6 +107,8 @@ protected:
     // .oct file, so it can be re-opened and read in chunks instead of resident.
     uint64_t mStreamPcmOffset = 0;
     uint32_t mStreamPcmSize = 0;
+    std::string mStreamFilePath;
+    bool mStreamVorbis = false;
 
     // Soundwave Format
     uint32_t mNumChannels = 1;

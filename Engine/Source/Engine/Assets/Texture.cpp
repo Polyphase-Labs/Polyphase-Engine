@@ -708,7 +708,7 @@ const char* Texture::GetTypeImportExt()
     return ".png";
 }
 
-bool Texture::LoadFromMemory(const uint8_t* data, size_t size, Texture& out)
+bool Texture::LoadFromMemory(const uint8_t* data, size_t size, Texture& out, uint32_t maxSize, bool mipmapped)
 {
     if (data == nullptr || size == 0)
     {
@@ -735,12 +735,21 @@ bool Texture::LoadFromMemory(const uint8_t* data, size_t size, Texture& out)
     // is scaled down to the nearest one that fits rather than refused.
     int dstWidth = texWidth;
     int dstHeight = texHeight;
+    if (maxSize > 0 && (texWidth > (int)maxSize || texHeight > (int)maxSize))
+    {
+        // Keep the shape: the longer side becomes maxSize.
+        const float scale = (float)maxSize / (float)glm::max(texWidth, texHeight);
+        dstWidth = glm::max(1, (int)(texWidth * scale + 0.5f));
+        dstHeight = glm::max(1, (int)(texHeight * scale + 0.5f));
+    }
 #if !API_VULKAN
     const int kMaxRuntimeSize = 1024;
+    const int fitWidth = dstWidth;
+    const int fitHeight = dstHeight;
     dstWidth = 1;
     dstHeight = 1;
-    while (dstWidth * 2 <= texWidth && dstWidth * 2 <= kMaxRuntimeSize) dstWidth *= 2;
-    while (dstHeight * 2 <= texHeight && dstHeight * 2 <= kMaxRuntimeSize) dstHeight *= 2;
+    while (dstWidth * 2 <= fitWidth && dstWidth * 2 <= kMaxRuntimeSize) dstWidth *= 2;
+    while (dstHeight * 2 <= fitHeight && dstHeight * 2 <= kMaxRuntimeSize) dstHeight *= 2;
 #endif
 
     const uint32_t imageSize = (uint32_t)(dstWidth * dstHeight * 4);
@@ -792,8 +801,8 @@ bool Texture::LoadFromMemory(const uint8_t* data, size_t size, Texture& out)
     out.mHeight       = (uint32_t)texHeight;
     out.mFormat       = PixelFormat::RGBA8;
     out.mRenderTarget = false;
-    out.mMipmapped    = true;
-    out.mMipLevels    = static_cast<int32_t>(floor(log2(std::max(out.mWidth, out.mHeight))) + 1);
+    out.mMipmapped    = mipmapped;
+    out.mMipLevels    = mipmapped ? static_cast<int32_t>(floor(log2(std::max(out.mWidth, out.mHeight))) + 1) : 1;
 
     out.Create();
     return true;

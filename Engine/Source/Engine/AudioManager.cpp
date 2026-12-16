@@ -138,6 +138,7 @@ struct StreamingSource
     Audio3D*     mComponent    = nullptr; // owning Audio3D node (null for 2D/Lua plays)
     uint32_t     mStreamId     = 0;      // AUD_OpenStream id; 0 = slot free
     SysFile*     mFile         = nullptr;
+    VorbisFileReader* mVorbis  = nullptr; // set instead of mFile for an Ogg Vorbis file stream
     uint64_t     mPcmOffset    = 0;      // file byte offset of PCM start
     uint64_t     mPcmSize      = 0;      // total SOURCE PCM bytes (on disk)
     uint64_t     mReadPos      = 0;      // SOURCE PCM bytes read so far (0..mPcmSize)
@@ -176,6 +177,7 @@ static void CloseStreamingSlot(StreamingSource& s)
 {
     if (s.mStreamId != 0) { AUD_CloseStream(s.mStreamId); s.mStreamId = 0; }
     if (s.mFile != nullptr) { SYS_FileClose(s.mFile); s.mFile = nullptr; }
+    if (s.mVorbis != nullptr) { AUD_CloseVorbisFile(s.mVorbis); s.mVorbis = nullptr; }
     if (s.mComponent != nullptr) { s.mComponent->NotifyAudible(false); s.mComponent = nullptr; }
     s.mSoundWave = nullptr;
     s.mPcmOffset = s.mPcmSize = s.mReadPos = 0;
@@ -244,19 +246,39 @@ static bool StartStreamingMusic(SoundWave* sw, Audio3D* component, float volumeM
         return false;
     }
 
-    // Resolve the .oct path from the asset stub so we can re-open it for reading.
-    AssetStub* stub = AssetManager::Get()->GetAssetStubByUuid(sw->GetUuid());
-    if (stub == nullptr) stub = AssetManager::Get()->GetAssetStub(sw->GetName());
-    if (stub == nullptr || stub->mPath.empty())
+    // A loose file (SoundWave::OpenFileStream, e.g. a download) names its own path;
+    // otherwise resolve the .oct path from the asset stub so we can re-open it for reading.
+    std::string streamPath = sw->GetStreamFilePath();
+    const bool looseFile = !streamPath.empty();
+    if (!looseFile)
     {
-        LogWarning("AudioManager: streaming '%s' has no on-disk path (embedded?)", sw->GetName().c_str());
-        return false;
+        AssetStub* stub = AssetManager::Get()->GetAssetStubByUuid(sw->GetUuid());
+        if (stub == nullptr) stub = AssetManager::Get()->GetAssetStub(sw->GetName());
+        if (stub == nullptr || stub->mPath.empty())
+        {
+            LogWarning("AudioManager: streaming '%s' has no on-disk path (embedded?)", sw->GetName().c_str());
+            return false;
+        }
+        streamPath = stub->mPath;
     }
 
-    SysFile* file = SYS_FileOpenRead(stub->mPath.c_str(), true);
-    if (file == nullptr)
+    SysFile* file = nullptr;
+    VorbisFileReader* vorbis = nullptr;
+    if (sw->IsStreamVorbis())
     {
-        LogWarning("AudioManager: streaming can't open '%s'", stub->mPath.c_str());
+        uint32_t vorbisChannels = 0;
+        uint32_t vorbisRate = 0;
+        uint64_t vorbisFrames = 0;
+        vorbis = AUD_OpenVorbisFile(streamPath.c_str(), vorbisChannels, vorbisRate, vorbisFrames);
+    }
+    else
+    {
+        file = SYS_FileOpenRead(streamPath.c_str(), !looseFile);
+    }
+
+    if (file == nullptr && vorbis == nullptr)
+    {
+        LogWarning("AudioManager: streaming can't open '%s'", streamPath.c_str());
         return false;
     }
 
@@ -270,14 +292,16 @@ static bool StartStreamingMusic(SoundWave* sw, Audio3D* component, float volumeM
     const uint32_t streamId = AUD_OpenStream(rate, channels, 16);
     if (streamId == 0)
     {
-        SYS_FileClose(file);
+        if (file != nullptr) SYS_FileClose(file);
+        if (vorbis != nullptr) AUD_CloseVorbisFile(vorbis);
         LogWarning("AudioManager: AUD_OpenStream failed for '%s' (streaming unavailable on this platform)",
                    sw->GetName().c_str());
         return false;
     }
 
-    SYS_FileSeek(file, sw->GetStreamPcmOffset());
+    if (file != nullptr) SYS_FileSeek(file, sw->GetStreamPcmOffset());
 
+    slot->mVorbis        = vorbis;
     slot->mSoundWave     = sw;
     slot->mComponent     = component;
     slot->mStreamId      = streamId;
@@ -353,7 +377,13 @@ static void UpdateStreamingSources()
             uint64_t remaining = s.mPcmSize - s.mReadPos;
             if (remaining < s.mSrcFrameBytes)   // no full source frame left (incl. odd tail)
             {
-                if (s.mLoop) { SYS_FileSeek(s.mFile, s.mPcmOffset); s.mReadPos = 0; remaining = s.mPcmSize; }
+                if (s.mLoop)
+                {
+                    if (s.mVorbis != nullptr) AUD_RewindVorbisFile(s.mVorbis);
+                    else SYS_FileSeek(s.mFile, s.mPcmOffset);
+                    s.mReadPos = 0;
+                    remaining = s.mPcmSize;
+                }
                 else { s.mReadPos = s.mPcmSize; break; }   // consume tail so step 4 can end it
             }
 
@@ -361,8 +391,16 @@ static void UpdateStreamingSources()
             want -= (s.mSrcFrameBytes > 0 ? (want % s.mSrcFrameBytes) : 0);   // whole SOURCE frames only
             if (want == 0) break;
 
-            const uint32_t got = SYS_FileRead(s.mFile, s.mChunk.data(), want);
-            if (got == 0) break;   // read error / short read
+            const uint32_t got = (s.mVorbis != nullptr)
+                ? AUD_ReadVorbisFile(s.mVorbis, s.mChunk.data(), want)
+                : SYS_FileRead(s.mFile, s.mChunk.data(), want);
+            if (got == 0)
+            {
+                // A decoder can end a few frames short of the length its header
+                // promised. Take what was read as the length so the track still ends.
+                if (s.mVorbis != nullptr && !s.mLoop) s.mPcmSize = s.mReadPos;
+                break;   // read error / short read
+            }
             s.mReadPos += got;
 
             // Widen 8-bit unsigned → s16 if needed; the backend only takes 16-bit.

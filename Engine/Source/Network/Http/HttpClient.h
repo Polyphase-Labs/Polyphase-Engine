@@ -41,6 +41,12 @@ namespace Http
     POLYPHASE_API HttpHandle Patch (const std::string& url, std::vector<uint8_t> body, HttpResponseCallback cb);
     POLYPHASE_API HttpHandle Delete(const std::string& url, HttpResponseCallback cb);
 
+    // GET straight into a file, so a large asset never sits in memory. The
+    // response's GetFilePath() is the file on success. A relative path lands in
+    // the project's Saves folder; see ResolveDownloadPath.
+    POLYPHASE_API HttpHandle Download(const std::string& url, const std::string& path, HttpResponseCallback cb);
+    POLYPHASE_API std::string ResolveDownloadPath(const std::string& path);
+
     // Convenience POST with a string body (utf-8, content-type unchanged).
     POLYPHASE_API HttpHandle PostString(const std::string& url, const std::string& body, HttpResponseCallback cb);
 

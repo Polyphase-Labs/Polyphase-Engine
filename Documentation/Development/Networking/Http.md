@@ -105,6 +105,13 @@ r.GetFinalUrl();                                // URL after any redirects
 // Asset decoders — return nullptr on failure.
 Texture*   t = r.GetTexture();                  // PNG/JPG/TGA/BMP via stb_image
 SoundWave* s = r.GetSoundWave();                // WAV (8/16-bit PCM) or Ogg Vorbis
+Texture*   small = r.GetTexture(256, false);    // scaled to fit 256, no mips
+
+// Large assets: body goes to disk as it arrives, then plays from the file.
+HttpHandle h = Http::Download(url, "Downloads/song.ogg", [](const HttpResponse& r) {
+    SoundWaveRef music = r.GetSoundStream();    // SoundWave::OpenFileStream(r.GetFilePath())
+});
+h.GetReceivedBytes(); h.GetTotalBytes();        // progress, safe from any thread
 ```
 
 ### `HttpHandle` — cancellation

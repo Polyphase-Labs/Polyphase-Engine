@@ -31,6 +31,23 @@ int Audio_Lua::Pause(lua_State* L)
     return 0;
 }
 
+int Audio_Lua::OpenFileStream(lua_State* L)
+{
+    const char* path = CHECK_STRING(L, 1);
+
+    SoundWave* soundWave = new SoundWave();
+    if (!SoundWave::OpenFileStream(path, *soundWave))
+    {
+        delete soundWave;
+        lua_pushnil(L);
+        return 1;
+    }
+
+    AssetManager::Get()->RegisterTransientAsset(soundWave);
+    Asset_Lua::Create(L, soundWave);
+    return 1;
+}
+
 int Audio_Lua::Stop(lua_State* L)
 {
 	return StopSounds(L);
@@ -381,6 +398,7 @@ void Audio_Lua::Bind()
     REGISTER_TABLE_FUNC(L, tableIdx, Stop);
 
     REGISTER_TABLE_FUNC(L, tableIdx, PlaySound2D);
+    REGISTER_TABLE_FUNC(L, tableIdx, OpenFileStream);
 
     REGISTER_TABLE_FUNC(L, tableIdx, PlaySound3D);
     REGISTER_TABLE_FUNC(L, tableIdx, PlaySoundAtPosition);

@@ -273,9 +273,17 @@ namespace
                 }
             }
 
-            // Body stream.
-            std::vector<uint8_t>& outBody = outResponse.MutableBody();
-            outBody.clear();
+            // Body stream. Goes through WriteBody so a SaveTo request lands on
+            // disk piece by piece instead of growing in memory.
+            outResponse.MutableBody().clear();
+            std::vector<uint8_t> piece;
+            int64_t received = 0;
+
+            const std::string& lengthHeader = outResponse.GetHeader("Content-Length");
+            if (!lengthHeader.empty())
+            {
+                outResponse.SetExpectedBodyBytes(_strtoi64(lengthHeader.c_str(), nullptr, 10));
+            }
 
             const int64_t maxBytes = req.GetMaxBodyBytes();
 
@@ -295,23 +303,27 @@ namespace
                 }
                 if (avail == 0) break;
 
-                if (maxBytes > 0 && (int64_t)outBody.size() + (int64_t)avail > maxBytes)
+                if (maxBytes > 0 && received + (int64_t)avail > maxBytes)
                 {
                     outResponse.SetError(HttpError::TooLarge, "Response exceeded MaxBodyBytes");
                     break;
                 }
 
-                const size_t before = outBody.size();
-                outBody.resize(before + avail);
+                piece.resize(avail);
                 DWORD readN = 0;
-                if (!WinHttpReadData(hReq, outBody.data() + before, avail, &readN))
+                if (!WinHttpReadData(hReq, piece.data(), avail, &readN))
                 {
                     outResponse.SetError(HttpError::Network, "WinHttpReadData failed");
-                    outBody.resize(before);
                     break;
                 }
-                outBody.resize(before + readN);
                 if (readN == 0) break;
+
+                received += (int64_t)readN;
+                if (!outResponse.WriteBody(piece.data(), readN))
+                {
+                    outResponse.SetError(HttpError::Unknown, "Could not write the response body to disk");
+                    break;
+                }
             }
 
             WinHttpCloseHandle(hReq);

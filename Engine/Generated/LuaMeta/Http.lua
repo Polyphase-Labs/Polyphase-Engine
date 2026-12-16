@@ -27,6 +27,11 @@ function Http.Patch(url, body) end
 function Http.Delete(url) end
 
 ---@param url string
+---@param path string
+---@return any
+function Http.Download(url, path) end
+
+---@param url string
 ---@return any
 function Http.Request(url) end
 

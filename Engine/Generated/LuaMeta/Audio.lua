@@ -18,6 +18,10 @@ function Audio.Stop() end
 ---@param priority? integer
 function Audio.PlaySound2D(soundWave, volume, pitch, startTime, loop, priority) end
 
+---@param path string
+---@return Asset
+function Audio.OpenFileStream(path) end
+
 ---@param soundWave SoundWave
 ---@param pos Vector
 ---@param innerRadius number

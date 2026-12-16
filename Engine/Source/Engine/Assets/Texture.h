@@ -46,7 +46,8 @@ public:
     // Runtime-safe (used by HTTP responses to materialise textures from URLs).
     // Any size on Vulkan; on the console backends a non-power-of-two image is
     // scaled down to the nearest power of two. Returns false on decode failure.
-    static bool LoadFromMemory(const uint8_t* data, size_t size, Texture& out);
+    // maxSize > 0 scales the image down so neither side exceeds it.
+    static bool LoadFromMemory(const uint8_t* data, size_t size, Texture& out, uint32_t maxSize = 0, bool mipmapped = true);
 
     void SetMipmapped(bool mipmapped);
     // False whenever Filter Type is Nearest, regardless of the Mipmapped

@@ -16,6 +16,7 @@ struct Audio_Lua
     static int Stop(lua_State* L);
 
 
+    static int OpenFileStream(lua_State* L);
     static int PlaySound2D(lua_State* L);
     static int PlaySound3D(lua_State* L);
     static int PlaySoundAtPosition(lua_State* L);

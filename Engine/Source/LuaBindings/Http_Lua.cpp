@@ -184,6 +184,16 @@ int Http_Lua::Delete(lua_State* L)
     return 1;
 }
 
+int Http_Lua::Download(lua_State* L)
+{
+    const char* url = luaL_checkstring(L, 1);
+    const char* path = luaL_checkstring(L, 2);
+    HttpResponseCallback cb = BuildLuaCallback(L, lua_isnoneornil(L, 3) ? 0 : 3);
+    HttpHandle h = Http::Download(url, path, std::move(cb));
+    PushHandle(L, std::move(h));
+    return 1;
+}
+
 int Http_Lua::Request(lua_State* L)
 {
     const HttpVerb verb = VerbFromLua(L, 1);
@@ -238,6 +248,14 @@ int Http_Lua::Request_VerifySsl(lua_State* L)
 {
     HttpRequest* r = CheckRequest(L, 1);
     r->VerifySsl(lua_toboolean(L, 2) != 0);
+    lua_settop(L, 1);
+    return 1;
+}
+
+int Http_Lua::Request_SaveTo(lua_State* L)
+{
+    HttpRequest* r = CheckRequest(L, 1);
+    r->SaveTo(Http::ResolveDownloadPath(luaL_checkstring(L, 2)));
     lua_settop(L, 1);
     return 1;
 }
@@ -348,7 +366,9 @@ int Http_Lua::Response_GetJson(lua_State* L)
 int Http_Lua::Response_GetTexture(lua_State* L)
 {
     auto* r = CheckResponse(L, 1);
-    Texture* t = (*r)->GetTexture();
+    const uint32_t maxSize = lua_isnoneornil(L, 2) ? 0u : (uint32_t)luaL_checkinteger(L, 2);
+    const bool mipmapped = lua_isnoneornil(L, 3) ? true : (lua_toboolean(L, 3) != 0);
+    Texture* t = (*r)->GetTexture(maxSize, mipmapped);
     if (t == nullptr) { lua_pushnil(L); return 1; }
     Asset_Lua::Create(L, t);
     return 1;
@@ -360,6 +380,31 @@ int Http_Lua::Response_GetSoundWave(lua_State* L)
     SoundWave* s = (*r)->GetSoundWave();
     if (s == nullptr) { lua_pushnil(L); return 1; }
     Asset_Lua::Create(L, s);
+    return 1;
+}
+
+int Http_Lua::Response_GetSoundStream(lua_State* L)
+{
+    auto* r = CheckResponse(L, 1);
+    SoundWave* s = (*r)->GetSoundStream();
+    if (s == nullptr) { lua_pushnil(L); return 1; }
+    Asset_Lua::Create(L, s);
+    return 1;
+}
+
+int Http_Lua::Response_GetFilePath(lua_State* L)
+{
+    auto* r = CheckResponse(L, 1);
+    const std::string& path = (*r)->GetFilePath();
+    if (path.empty()) lua_pushnil(L);
+    else              lua_pushstring(L, path.c_str());
+    return 1;
+}
+
+int Http_Lua::Response_GetBodySize(lua_State* L)
+{
+    auto* r = CheckResponse(L, 1);
+    lua_pushinteger(L, (lua_Integer)(*r)->GetBodyBytes());
     return 1;
 }
 
@@ -387,6 +432,14 @@ int Http_Lua::Handle_IsCancelled(lua_State* L)
     return 1;
 }
 
+int Http_Lua::Handle_GetProgress(lua_State* L)
+{
+    HttpHandle* h = CheckHandle(L, 1);
+    lua_pushinteger(L, (lua_Integer)h->GetReceivedBytes());
+    lua_pushinteger(L, (lua_Integer)h->GetTotalBytes());
+    return 2;
+}
+
 int Http_Lua::Handle_Gc(lua_State* L)
 {
     HttpHandle* h = static_cast<HttpHandle*>(luaL_checkudata(L, 1, kHandleMt));
@@ -411,6 +464,7 @@ void Http_Lua::Bind()
     REGISTER_TABLE_FUNC_EX(L, mtRequest, Http_Lua::Request_Body,      "Body");
     REGISTER_TABLE_FUNC_EX(L, mtRequest, Http_Lua::Request_Timeout,   "Timeout");
     REGISTER_TABLE_FUNC_EX(L, mtRequest, Http_Lua::Request_VerifySsl, "VerifySsl");
+    REGISTER_TABLE_FUNC_EX(L, mtRequest, Http_Lua::Request_SaveTo,    "SaveTo");
     REGISTER_TABLE_FUNC_EX(L, mtRequest, Http_Lua::Request_Send,      "Send");
     REGISTER_TABLE_FUNC_EX(L, mtRequest, Http_Lua::Request_Gc,        "__gc");
 
@@ -433,6 +487,9 @@ void Http_Lua::Bind()
     REGISTER_TABLE_FUNC_EX(L, mtResponse, Http_Lua::Response_GetJson,      "GetJson");
     REGISTER_TABLE_FUNC_EX(L, mtResponse, Http_Lua::Response_GetTexture,   "GetTexture");
     REGISTER_TABLE_FUNC_EX(L, mtResponse, Http_Lua::Response_GetSoundWave, "GetSoundWave");
+    REGISTER_TABLE_FUNC_EX(L, mtResponse, Http_Lua::Response_GetSoundStream, "GetSoundStream");
+    REGISTER_TABLE_FUNC_EX(L, mtResponse, Http_Lua::Response_GetFilePath,  "GetFilePath");
+    REGISTER_TABLE_FUNC_EX(L, mtResponse, Http_Lua::Response_GetBodySize,  "GetBodySize");
     REGISTER_TABLE_FUNC_EX(L, mtResponse, Http_Lua::Response_Gc,           "__gc");
 
     lua_pop(L, 1);
@@ -446,6 +503,7 @@ void Http_Lua::Bind()
 
     REGISTER_TABLE_FUNC_EX(L, mtHandle, Http_Lua::Handle_Cancel,      "Cancel");
     REGISTER_TABLE_FUNC_EX(L, mtHandle, Http_Lua::Handle_IsCancelled, "IsCancelled");
+    REGISTER_TABLE_FUNC_EX(L, mtHandle, Http_Lua::Handle_GetProgress, "GetProgress");
     REGISTER_TABLE_FUNC_EX(L, mtHandle, Http_Lua::Handle_Gc,          "__gc");
 
     lua_pop(L, 1);
@@ -459,6 +517,7 @@ void Http_Lua::Bind()
     REGISTER_TABLE_FUNC_EX(L, tHttp, Http_Lua::Put,                          "Put");
     REGISTER_TABLE_FUNC_EX(L, tHttp, Http_Lua::Patch,                        "Patch");
     REGISTER_TABLE_FUNC_EX(L, tHttp, Http_Lua::Delete,                       "Delete");
+    REGISTER_TABLE_FUNC_EX(L, tHttp, Http_Lua::Download,                     "Download");
     REGISTER_TABLE_FUNC_EX(L, tHttp, Http_Lua::Request,                      "Request");
     REGISTER_TABLE_FUNC_EX(L, tHttp, Http_Lua::IsAvailable,                  "IsAvailable");
     REGISTER_TABLE_FUNC_EX(L, tHttp, Http_Lua::GetMissingDependencyMessage,  "GetMissingDependencyMessage");

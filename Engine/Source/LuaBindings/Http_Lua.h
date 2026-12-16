@@ -16,6 +16,7 @@ public:
     static int Put(lua_State* L);
     static int Patch(lua_State* L);
     static int Delete(lua_State* L);
+    static int Download(lua_State* L);
     static int Request(lua_State* L);
     static int IsAvailable(lua_State* L);
     static int GetMissingDependencyMessage(lua_State* L);
@@ -30,6 +31,7 @@ public:
     static int Request_Body(lua_State* L);
     static int Request_Timeout(lua_State* L);
     static int Request_VerifySsl(lua_State* L);
+    static int Request_SaveTo(lua_State* L);
     static int Request_Send(lua_State* L);
 
     // Response:* methods
@@ -43,10 +45,14 @@ public:
     static int Response_GetJson(lua_State* L);
     static int Response_GetTexture(lua_State* L);
     static int Response_GetSoundWave(lua_State* L);
+    static int Response_GetSoundStream(lua_State* L);
+    static int Response_GetFilePath(lua_State* L);
+    static int Response_GetBodySize(lua_State* L);
 
     // Handle:* methods
     static int Handle_Cancel(lua_State* L);
     static int Handle_IsCancelled(lua_State* L);
+    static int Handle_GetProgress(lua_State* L);
 };
 
 #endif

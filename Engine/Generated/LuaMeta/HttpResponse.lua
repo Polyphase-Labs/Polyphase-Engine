@@ -33,3 +33,12 @@ function HttpResponse:GetTexture() end
 
 ---@return Asset
 function HttpResponse:GetSoundWave() end
+
+---@return Asset
+function HttpResponse:GetSoundStream() end
+
+---@return string
+function HttpResponse:GetFilePath() end
+
+---@return integer
+function HttpResponse:GetBodySize() end

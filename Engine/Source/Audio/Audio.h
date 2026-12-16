@@ -100,5 +100,14 @@ void AUD_DecodeVorbis(Stream& inStream, Stream& outStream, PcmFormat format);
 // Decodes a whole Ogg Vorbis file held in memory to interleaved 16 bit little endian
 // PCM. Unlike AUD_DecodeVorbis it reads the format from the file and returns false on
 // bad data instead of asserting, so it is safe on bytes that came off the network.
+// Reads an Ogg Vorbis file from disk a piece at a time, for streamed playback.
+// Open reports the format and the length in frames; Read fills dst with 16 bit
+// little endian PCM and returns the bytes written (0 at the end of the file).
+struct VorbisFileReader;
+VorbisFileReader* AUD_OpenVorbisFile(const char* path, uint32_t& outNumChannels, uint32_t& outSampleRate, uint64_t& outNumFrames);
+uint32_t AUD_ReadVorbisFile(VorbisFileReader* reader, uint8_t* dst, uint32_t bytes);
+void AUD_RewindVorbisFile(VorbisFileReader* reader);
+void AUD_CloseVorbisFile(VorbisFileReader* reader);
+
 bool AUD_DecodeVorbisMemory(const uint8_t* data, size_t size, std::vector<uint8_t>& outPcm,
                             uint32_t& outNumChannels, uint32_t& outSampleRate);

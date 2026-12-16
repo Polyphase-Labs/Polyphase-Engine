@@ -40,6 +40,9 @@ public:
     HttpRequest& MaxRedirects(int32_t n)                       { mMaxRedirects = n;                         return *this; }
     HttpRequest& MaxBodyBytes(int64_t n)                       { mMaxBodyBytes = n;                         return *this; }
     HttpRequest& VerifySsl(bool v)                             { mVerifySsl = v;                            return *this; }
+    // Write the response body to this file instead of holding it in memory. The
+    // 64 MiB body cap is lifted unless MaxBodyBytes was set explicitly afterwards.
+    HttpRequest& SaveTo(std::string path)                      { mSavePath = std::move(path); mMaxBodyBytes = 0x7fffffff; return *this; }
 
     HttpVerb               GetVerb()         const { return mVerb;         }
     const std::string&     GetUrl()          const { return mUrl;          }
@@ -49,6 +52,7 @@ public:
     int32_t                GetMaxRedirects() const { return mMaxRedirects; }
     int64_t                GetMaxBodyBytes() const { return mMaxBodyBytes; }
     bool                   GetVerifySsl()    const { return mVerifySsl;    }
+    const std::string&     GetSavePath()     const { return mSavePath;     }
 
 private:
     HttpVerb              mVerb         = HttpVerb::Get;
@@ -59,4 +63,5 @@ private:
     int32_t               mMaxRedirects = 5;
     int64_t               mMaxBodyBytes = 64ll * 1024 * 1024;   // 64 MiB
     bool                  mVerifySsl    = true;
+    std::string           mSavePath;
 };

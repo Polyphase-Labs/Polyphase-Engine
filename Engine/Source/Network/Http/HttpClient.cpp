@@ -1,4 +1,24 @@
 #include "Network/Http/HttpClient.h"
+#include "Engine.h"
+
+namespace Http
+{
+    std::string ResolveDownloadPath(const std::string& path)
+    {
+        const bool absolute = !path.empty() &&
+            (path[0] == '/' || path[0] == '\\' || path.find(':') != std::string::npos);
+        if (absolute)
+            return path;
+        return GetEngineState()->mProjectDirectory + "Saves/" + path;
+    }
+
+    HttpHandle Download(const std::string& url, const std::string& path, HttpResponseCallback cb)
+    {
+        HttpRequest request(HttpVerb::Get, url);
+        request.SaveTo(ResolveDownloadPath(path));
+        return Send(std::move(request), std::move(cb));
+    }
+}
 
 // Addon platforms (m68k, etc.) have no usable threading primitives in
 // libstdc++ — the desktop HTTP client uses std::thread / std::mutex /
@@ -34,6 +54,7 @@ namespace
         HttpRequest                           request;
         HttpResponseCallback                  callback;
         std::shared_ptr<std::atomic<bool>>    cancelFlag;
+        std::shared_ptr<HttpProgress>         progress;
     };
 
     struct CompletedRequest
@@ -113,8 +134,22 @@ namespace
             }
             else
             {
-                std::atomic<bool>& flag = *pending.cancelFlag;
-                sState->backend->PerformRequest(pending.request, flag, response);
+                const std::string& savePath = pending.request.GetSavePath();
+                response.SetProgress(pending.progress);
+                if (!savePath.empty() && !response.BeginBodyFile(savePath))
+                {
+                    response.SetError(HttpError::Unknown, "Could not open the download file for writing: " + savePath);
+                }
+                else
+                {
+                    std::atomic<bool>& flag = *pending.cancelFlag;
+                    sState->backend->PerformRequest(pending.request, flag, response);
+                    if (!savePath.empty() && !response.EndBodyFile(response.IsSuccess()) && response.IsSuccess())
+                    {
+                        response.SetError(HttpError::Unknown, "Could not write the download file: " + savePath);
+                    }
+                }
+                response.SetProgress(nullptr);
             }
 
             {
@@ -271,6 +306,8 @@ namespace Http
         p.request    = std::move(req);
         p.callback   = std::move(cb);
         p.cancelFlag = flag;
+        p.progress   = std::make_shared<HttpProgress>();
+        std::shared_ptr<HttpProgress> progress = p.progress;
 
         {
             std::lock_guard<std::mutex> lock(sState->queueMutex);
@@ -278,7 +315,7 @@ namespace Http
         }
         sState->queueCv.notify_one();
 
-        return HttpHandle(id, flag);
+        return HttpHandle(id, flag, progress);
     }
 
     HttpHandle Get(const std::string& url, HttpResponseCallback cb)

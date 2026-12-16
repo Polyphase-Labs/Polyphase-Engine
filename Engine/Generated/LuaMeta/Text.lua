@@ -24,6 +24,9 @@ function Text:GetTextSize() end
 ---@return number
 function Text:GetScaledTextSize() end
 
+---@param value number
+function Text:SetOutlineSize(value) end
+
 ---@return number
 function Text:GetOutlineSize() end
 

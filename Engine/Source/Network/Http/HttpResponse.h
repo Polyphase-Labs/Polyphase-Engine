@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include <memory>
+
 #include "PolyphaseAPI.h"
 #include "Network/Http/HttpTypes.h"
 #include "Network/Http/HttpRequest.h"
@@ -11,6 +13,7 @@
 class Stream;
 class Texture;
 class SoundWave;
+struct HttpProgress;
 
 class POLYPHASE_API HttpResponse
 {
@@ -50,13 +53,35 @@ public:
 
     // Decode the body as a PNG/JPG/TGA texture. Returns nullptr on failure.
     // The returned Texture is allocated via the engine factory; callers own
-    // the lifetime via AssetRef in normal use.
-    Texture*   GetTexture() const;
+    // the lifetime via AssetRef in normal use. maxSize > 0 scales the image
+    // down so neither side exceeds it, which is what keeps a wall of
+    // thumbnails cheap; mipmapped = false saves another third.
+    Texture*   GetTexture(uint32_t maxSize = 0, bool mipmapped = true) const;
 
     // Decode the body as a WAV (8/16 bit PCM) or Ogg Vorbis (mono/stereo) sound.
     // Format detected via magic bytes; Content-Type is only a fallback.
     // Returns nullptr on failure.
     SoundWave* GetSoundWave() const;
+
+    // For a response saved with HttpRequest::SaveTo: a SoundWave that plays the
+    // WAV or Ogg Vorbis file from disk in small chunks instead of decoding it
+    // all into memory. Returns nullptr on failure.
+    SoundWave* GetSoundStream() const;
+
+    // Where the body went when the request used SaveTo; empty otherwise, and
+    // empty when the request failed (a partial file is deleted).
+    const std::string& GetFilePath() const { return mFilePath; }
+    // Body size, whether it is in memory or in a file.
+    int64_t GetBodyBytes() const { return mFilePath.empty() ? (int64_t)mBody.size() : mBodyBytes; }
+
+    // Body sink (used by HttpClient internals and backends). A backend that
+    // calls WriteBody for each piece it reads streams straight to the file; one
+    // that fills MutableBody() instead still works, the file is written at the end.
+    bool BeginBodyFile(const std::string& path);
+    bool EndBodyFile(bool keep);
+    bool WriteBody(const uint8_t* data, size_t size);
+    void SetProgress(std::shared_ptr<HttpProgress> progress) { mProgress = std::move(progress); }
+    void SetExpectedBodyBytes(int64_t bytes);
 
     // Mutators (used by HttpClient internals).
     void SetStatus(int code)                                { mStatusCode = code; }
@@ -72,4 +97,10 @@ private:
     HttpHeaderMap        mHeaders;
     std::vector<uint8_t> mBody;
     std::string          mFinalUrl;
+
+    std::string          mFilePath;
+    std::string          mPartPath;
+    void*                mFile       = nullptr;   // FILE*, open only while the worker runs the request
+    int64_t              mBodyBytes  = 0;
+    std::shared_ptr<HttpProgress> mProgress;
 };

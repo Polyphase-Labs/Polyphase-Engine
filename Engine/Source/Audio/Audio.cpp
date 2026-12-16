@@ -668,3 +668,100 @@ bool AUD_DecodeVorbisMemory(const uint8_t* data, size_t size, std::vector<uint8_
     ov_clear(&file);
     return !outPcm.empty();
 }
+
+struct VorbisFileReader
+{
+    FILE* mFile = nullptr;
+    OggVorbis_File mVorbis;
+};
+
+static size_t VorbisFileRead(void* dst, size_t size, size_t count, void* user)
+{
+    return fread(dst, size, count, (FILE*)user);
+}
+
+static int VorbisFileSeek(void* user, ogg_int64_t offset, int whence)
+{
+    return fseek((FILE*)user, (long)offset, whence);
+}
+
+static long VorbisFileTell(void* user)
+{
+    return ftell((FILE*)user);
+}
+
+VorbisFileReader* AUD_OpenVorbisFile(const char* path, uint32_t& outNumChannels, uint32_t& outSampleRate, uint64_t& outNumFrames)
+{
+    outNumChannels = 0;
+    outSampleRate = 0;
+    outNumFrames = 0;
+
+    FILE* file = fopen(path, "rb");
+    if (file == nullptr)
+        return nullptr;
+
+    VorbisFileReader* reader = new VorbisFileReader();
+    reader->mFile = file;
+
+    ov_callbacks callbacks;
+    callbacks.read_func = VorbisFileRead;
+    callbacks.seek_func = VorbisFileSeek;
+    callbacks.close_func = nullptr;
+    callbacks.tell_func = VorbisFileTell;
+
+    if (ov_open_callbacks(file, &reader->mVorbis, nullptr, 0, callbacks) != 0)
+    {
+        fclose(file);
+        delete reader;
+        return nullptr;
+    }
+
+    vorbis_info* info = ov_info(&reader->mVorbis, -1);
+    const ogg_int64_t frames = ov_pcm_total(&reader->mVorbis, -1);
+    if (info == nullptr || info->channels < 1 || info->channels > 2 || info->rate <= 0 || frames <= 0)
+    {
+        AUD_CloseVorbisFile(reader);
+        return nullptr;
+    }
+
+    outNumChannels = (uint32_t)info->channels;
+    outSampleRate = (uint32_t)info->rate;
+    outNumFrames = (uint64_t)frames;
+    return reader;
+}
+
+uint32_t AUD_ReadVorbisFile(VorbisFileReader* reader, uint8_t* dst, uint32_t bytes)
+{
+    if (reader == nullptr)
+        return 0;
+
+    uint32_t total = 0;
+    int section = 0;
+    while (total < bytes)
+    {
+        const long read = ov_read(&reader->mVorbis, (char*)dst + total, (int)(bytes - total), 0, 2, 1, &section);
+        if (read == OV_HOLE)
+            continue;
+        if (read <= 0)
+            break;
+        total += (uint32_t)read;
+    }
+    return total;
+}
+
+void AUD_RewindVorbisFile(VorbisFileReader* reader)
+{
+    if (reader != nullptr)
+        ov_pcm_seek(&reader->mVorbis, 0);
+}
+
+void AUD_CloseVorbisFile(VorbisFileReader* reader)
+{
+    if (reader == nullptr)
+        return;
+
+    ov_clear(&reader->mVorbis);
+    if (reader->mFile != nullptr)
+        fclose(reader->mFile);
+    delete reader;
+}

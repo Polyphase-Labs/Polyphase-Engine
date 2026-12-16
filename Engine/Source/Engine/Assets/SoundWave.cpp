@@ -488,6 +488,113 @@ bool SoundWave::ParseWav(const uint8_t* data, size_t size, const char* debugName
 }
 
 
+bool SoundWave::OpenFileStream(const std::string& path, SoundWave& out)
+{
+    FILE* file = fopen(path.c_str(), "rb");
+    if (file == nullptr)
+    {
+        LogWarning("SoundWave::OpenFileStream: cannot open '%s'", path.c_str());
+        return false;
+    }
+
+    uint8_t head[12] = {};
+    const size_t headRead = fread(head, 1, sizeof(head), file);
+
+    uint32_t numChannels = 0;
+    uint32_t sampleRate = 0;
+    uint32_t bitsPerSample = 16;
+    uint64_t pcmOffset = 0;
+    uint64_t pcmSize = 0;
+    bool vorbis = false;
+
+    if (headRead == sizeof(head) && memcmp(head, "RIFF", 4) == 0 && memcmp(head + 8, "WAVE", 4) == 0)
+    {
+        // Walk the chunks: "fmt " and "data" can sit anywhere, with LIST and others between.
+        bool haveFormat = false;
+        uint8_t chunk[8];
+        while (fread(chunk, 1, 8, file) == 8)
+        {
+            const uint32_t chunkSize = uint32_t(chunk[4]) | (uint32_t(chunk[5]) << 8) | (uint32_t(chunk[6]) << 16) | (uint32_t(chunk[7]) << 24);
+            if (memcmp(chunk, "fmt ", 4) == 0 && chunkSize >= 16)
+            {
+                uint8_t fmt[16];
+                if (fread(fmt, 1, 16, file) != 16)
+                    break;
+
+                const uint32_t audioFormat = uint32_t(fmt[0]) | (uint32_t(fmt[1]) << 8);
+                numChannels = uint32_t(fmt[2]) | (uint32_t(fmt[3]) << 8);
+                sampleRate = uint32_t(fmt[4]) | (uint32_t(fmt[5]) << 8) | (uint32_t(fmt[6]) << 16) | (uint32_t(fmt[7]) << 24);
+                bitsPerSample = uint32_t(fmt[14]) | (uint32_t(fmt[15]) << 8);
+                haveFormat = (audioFormat == 1);
+                fseek(file, (long)((chunkSize - 16) + (chunkSize & 1)), SEEK_CUR);
+            }
+            else if (memcmp(chunk, "data", 4) == 0)
+            {
+                pcmOffset = (uint64_t)ftell(file);
+                pcmSize = chunkSize;
+                break;
+            }
+            else
+            {
+                fseek(file, (long)(chunkSize + (chunkSize & 1)), SEEK_CUR);
+            }
+        }
+        fclose(file);
+
+        if (!haveFormat || pcmSize == 0 || numChannels < 1 || numChannels > 2 ||
+            (bitsPerSample != 8 && bitsPerSample != 16) || sampleRate == 0)
+        {
+            LogWarning("SoundWave::OpenFileStream: '%s' is not an 8 or 16 bit PCM WAV with one or two channels", path.c_str());
+            return false;
+        }
+    }
+    else if (headRead >= 4 && memcmp(head, "OggS", 4) == 0)
+    {
+        fclose(file);
+
+        uint64_t numFrames = 0;
+        VorbisFileReader* reader = AUD_OpenVorbisFile(path.c_str(), numChannels, sampleRate, numFrames);
+        if (reader == nullptr)
+        {
+            LogWarning("SoundWave::OpenFileStream: '%s' is not a mono or stereo Ogg Vorbis file, or it is damaged", path.c_str());
+            return false;
+        }
+        AUD_CloseVorbisFile(reader);
+
+        vorbis = true;
+        bitsPerSample = 16;
+        pcmSize = numFrames * numChannels * 2;
+    }
+    else
+    {
+        fclose(file);
+        LogWarning("SoundWave::OpenFileStream: '%s' is neither WAV nor Ogg Vorbis", path.c_str());
+        return false;
+    }
+
+    if (pcmSize > 0xffffffffull)
+    {
+        LogWarning("SoundWave::OpenFileStream: '%s' is longer than 4 GB of PCM", path.c_str());
+        return false;
+    }
+
+    out.mStreaming       = true;
+    out.mStreamFilePath  = path;
+    out.mStreamVorbis    = vorbis;
+    out.mStreamPcmOffset = pcmOffset;
+    out.mStreamPcmSize   = (uint32_t)pcmSize;
+
+    out.mNumChannels   = numChannels;
+    out.mBitsPerSample = bitsPerSample;
+    out.mSampleRate    = sampleRate;
+    out.mNumSamples    = (uint32_t)(pcmSize / (bitsPerSample / 8));
+    out.mBlockAlign    = numChannels * (bitsPerSample / 8);
+    out.mByteRate      = sampleRate * out.mBlockAlign;
+
+    out.Create();
+    return true;
+}
+
 bool SoundWave::LoadFromMemory(const uint8_t* data, size_t size, const char* formatHint, SoundWave& out)
 {
     if (data == nullptr || size < 44)

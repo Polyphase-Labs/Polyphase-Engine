@@ -18,5 +18,9 @@ function HttpRequest:Timeout() end
 ---@return any
 function HttpRequest:VerifySsl() end
 
+---@param arg1 string
+---@return any
+function HttpRequest:SaveTo(arg1) end
+
 ---@return any
 function HttpRequest:Send() end

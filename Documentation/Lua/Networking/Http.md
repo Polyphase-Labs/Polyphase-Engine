@@ -38,6 +38,18 @@ Http.Post("https://example.com/items", "name=test&count=3", function(r) ... end)
 
 Same shapes as `Post` (DELETE has no body).
 
+### `Http.Download(url, path, callback) → handle`
+
+GET straight into a file. The body is written to disk as it arrives, so a large asset never sits in memory and the 64 MiB body limit does not apply. A relative `path` lands in the project's `Saves` folder; missing folders are created. On success `r:GetFilePath()` is the finished file. On failure no file is left behind.
+
+```lua
+local handle = Http.Download("https://example.com/song.ogg", "Downloads/song.ogg", function(r)
+    if not r:IsSuccess() then return end
+    local music = r:GetSoundStream()     -- plays from the file, see below
+    Audio.PlaySound2D(music, 1.0, 1.0, 0.0, true)
+end)
+```
+
 ### `Http.Request(verb, url) → request`
 
 Returns a chainable [request builder](#request-builder). Use this when you need headers, body content-type control, custom timeout, or SSL toggle.
@@ -75,6 +87,7 @@ Returned by `Http.Request(verb, url)`. Every method except `:Send` returns the s
 | `:Body(string)`        | Set the request body. Raw bytes — set `Content-Type` separately if needed.           |
 | `:Timeout(ms)`         | Per-request timeout in milliseconds. Default 10000.                                  |
 | `:VerifySsl(bool)`     | Toggle TLS certificate verification. Default `true`.                                 |
+| `:SaveTo(path)`        | Write the response body to a file instead of memory, as `Http.Download` does.        |
 | `:Send(callback)`      | Sends the request and returns a handle. Callback fires on main thread on completion. |
 
 ```lua
@@ -108,8 +121,11 @@ Passed to your callback. Every method below is non-blocking and safe to call mul
 | `:GetHeaders()`         | Lua table of all response headers, name → value.                                                         |
 | `:GetFinalUrl()`        | URL after following any redirects.                                                                       |
 | `:GetJson()`            | Lua table parsed from a JSON body. Returns `nil, errMessage` on parse failure.                           |
-| `:GetTexture()`         | New `Texture` asset decoded from a PNG/JPG body. `nil` on failure; the reason is logged. Any image size works. |
+| `:GetTexture(maxSize, mipmapped)` | New `Texture` asset decoded from a PNG/JPG body, or from the file of a downloaded response. `nil` on failure; the reason is logged. Both arguments are optional: `maxSize` scales the image down so neither side is larger, `mipmapped` defaults to `true`. |
 | `:GetSoundWave()`       | New `SoundWave` asset decoded from a WAV or Ogg Vorbis body. `nil` on failure; the reason is logged. |
+| `:GetSoundStream()`     | For a response saved to a file: a `SoundWave` that plays the WAV or Ogg Vorbis file from disk in small pieces. `nil` on failure. |
+| `:GetFilePath()`        | Path of the saved file for `Http.Download` / `:SaveTo`, or `nil`.                                        |
+| `:GetBodySize()`        | Body size in bytes, whether it is in memory or in a file.                                                |
 
 ### `:GetJson()` shapes
 
@@ -157,6 +173,17 @@ local handle = Http.Get("https://example.com/slow-endpoint", onResponse)
 -- Later, when the player abandons the operation:
 handle:Cancel()
 ```
+
+`handle:GetProgress()` returns two numbers: the body bytes received so far and the total the server announced (`0` when it did not say). Read it from `Tick` to draw a progress bar.
+
+## Keeping memory low
+
+`GetTexture()` and `GetSoundWave()` hold the whole decoded asset in memory. That is right for small things and wrong for a browser full of covers or a music track.
+
+- **Thumbnails:** `r:GetTexture(256, false)` turns a 2048 pixel cover into a 256 pixel one with no mip chain, about a hundredth of the memory.
+- **Music and long sounds:** `Http.Download` the file, then `r:GetSoundStream()` (or `Audio.OpenFileStream(path)` for a file that is already on disk). The sound plays through the usual `Audio.PlaySound2D`, `Audio.StopSounds` and `Audio.IsSoundPlaying` calls, but only a small read buffer is in memory: a three minute track costs well under a megabyte instead of about 30.
+- **Limits of a streamed sound:** 2D only, a handful at once (four on desktop), no pitch change and no start offset. Use `GetSoundWave()` for short effects that need those.
+- **The file is yours:** downloads stay in `Saves` until you delete them, which also makes them a cache. Check for the file before downloading again.
 
 ## Defaults
 
