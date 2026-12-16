@@ -67,6 +67,14 @@ namespace
         bool                                  dropped = false;   // cancelled by CancelAll: never call back
     };
 
+    // A request a worker is running right now. Guarded by ClientState::queueMutex.
+    struct ActiveRequest
+    {
+        std::shared_ptr<std::atomic<bool>>    cancelFlag;
+        bool                                  duringPlay = false;
+        bool                                  dropped = false;   // CancelAll hit it while it ran
+    };
+
     struct ClientState
     {
         std::unique_ptr<HttpBackend>      backend;
@@ -74,14 +82,12 @@ namespace
         std::mutex                        queueMutex;
         std::condition_variable           queueCv;
         std::deque<PendingRequest>        queue;
-        std::shared_ptr<std::atomic<bool>> activeCancel;       // set while a request is running
-        bool                              activeDuringPlay = false;
-        bool                              activeDropped = false; // CancelAll hit the running request
+        std::vector<std::shared_ptr<ActiveRequest>> active;    // one per busy worker
 
         std::mutex                        completedMutex;
         std::deque<CompletedRequest>      completed;
 
-        std::thread                       worker;
+        std::vector<std::thread>          workers;
         std::atomic<bool>                 running{ false };
         // 32-bit ID counter — devkitPPC (PowerPC 32) has no native 8-byte
         // atomics and doesn't ship libatomic, so std::atomic<uint64_t>::fetch_add
@@ -97,6 +103,7 @@ namespace
         while (sState != nullptr && sState->running.load(std::memory_order_acquire))
         {
             PendingRequest pending;
+            std::shared_ptr<ActiveRequest> slot;
             bool gotOne = false;
             {
                 std::unique_lock<std::mutex> lock(sState->queueMutex);
@@ -114,9 +121,10 @@ namespace
                 {
                     pending = std::move(sState->queue.front());
                     sState->queue.pop_front();
-                    sState->activeCancel = pending.cancelFlag;
-                    sState->activeDuringPlay = pending.duringPlay;
-                    sState->activeDropped = false;
+                    slot = std::make_shared<ActiveRequest>();
+                    slot->cancelFlag = pending.cancelFlag;
+                    slot->duringPlay = pending.duringPlay;
+                    sState->active.push_back(slot);
                     gotOne = true;
                 }
             }
@@ -164,9 +172,15 @@ namespace
             bool dropped = false;
             {
                 std::lock_guard<std::mutex> lock(sState->queueMutex);
-                dropped = sState->activeDropped;
-                sState->activeCancel.reset();
-                sState->activeDropped = false;
+                dropped = slot->dropped;
+                for (size_t i = 0; i < sState->active.size(); ++i)
+                {
+                    if (sState->active[i] == slot)
+                    {
+                        sState->active.erase(sState->active.begin() + i);
+                        break;
+                    }
+                }
             }
 
             {
@@ -205,8 +219,17 @@ namespace Http
             }
         }
 
+        // Several workers only where the backend says it can take it; everywhere
+        // else requests still run one at a time, in the order they were sent.
+        int32_t workerCount = sState->backend != nullptr ? sState->backend->GetMaxConcurrentRequests() : 1;
+        if (workerCount < 1) workerCount = 1;
+        if (workerCount > 8) workerCount = 8;
+
         sState->running.store(true, std::memory_order_release);
-        sState->worker = std::thread(WorkerLoop);
+        for (int32_t i = 0; i < workerCount; ++i)
+        {
+            sState->workers.emplace_back(WorkerLoop);
+        }
     }
 
     void Shutdown()
@@ -226,16 +249,22 @@ namespace Http
                     p.cancelFlag->store(true, std::memory_order_release);
                 }
             }
-            if (sState->activeCancel != nullptr)
+            for (auto& running : sState->active)
             {
-                sState->activeCancel->store(true, std::memory_order_release);
+                if (running->cancelFlag != nullptr)
+                {
+                    running->cancelFlag->store(true, std::memory_order_release);
+                }
             }
         }
         sState->queueCv.notify_all();
 
-        if (sState->worker.joinable())
+        for (std::thread& worker : sState->workers)
         {
-            sState->worker.join();
+            if (worker.joinable())
+            {
+                worker.join();
+            }
         }
 
         // Drain the completion queue once so callbacks waiting on results can
@@ -314,10 +343,16 @@ namespace Http
                 }
             }
 
-            if (sState->activeCancel != nullptr && (!playSessionOnly || sState->activeDuringPlay))
+            for (auto& running : sState->active)
             {
-                sState->activeCancel->store(true, std::memory_order_release);
-                sState->activeDropped = true;
+                if (!playSessionOnly || running->duringPlay)
+                {
+                    if (running->cancelFlag != nullptr)
+                    {
+                        running->cancelFlag->store(true, std::memory_order_release);
+                    }
+                    running->dropped = true;
+                }
             }
         }
 

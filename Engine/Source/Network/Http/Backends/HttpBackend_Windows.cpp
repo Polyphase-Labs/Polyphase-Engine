@@ -111,6 +111,9 @@ namespace
             }
         }
 
+        // A WinHTTP session handle may be shared between threads; each request
+        // has its own connection and request handles.
+        int32_t     GetMaxConcurrentRequests()    const override { return 4; }
         bool        IsAvailable()                 const override { return mSession != nullptr; }
         const char* GetMissingDependencyMessage() const override { return mSession != nullptr ? "" : "WinHTTP session not initialized"; }
 

@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <memory>
+#include <stdint.h>
 
 #include "Network/Http/HttpRequest.h"
 #include "Network/Http/HttpResponse.h"
@@ -29,6 +30,12 @@ public:
 
     // Diagnostic string when IsAvailable() is false.
     virtual const char* GetMissingDependencyMessage() const { return ""; }
+
+    // How many PerformRequest calls may run at the same time, each on its own
+    // worker thread. Leave it at 1 unless the platform's network stack and this
+    // backend are safe to enter from several threads at once, and the machine
+    // has the memory for that many connections and response bodies.
+    virtual int32_t GetMaxConcurrentRequests() const { return 1; }
 
     // Synchronous request execution. The cancel flag is checked periodically
     // by the backend during the request loop. Backends MUST populate

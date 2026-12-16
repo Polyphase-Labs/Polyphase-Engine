@@ -36,7 +36,7 @@ The same C++ / Lua call works on every platform. The platform-specific code live
 `Engine::Initialize()` calls `Http::Initialize()` after `NET_Initialize()`. That:
 
 1. Creates the platform backend via `CreatePlatformHttpBackend()` (only one `HttpBackend_*.cpp` is compiled per build, gated by `#if PLATFORM_*`).
-2. Spawns a single shared worker thread.
+2. Spawns the worker threads: as many as the backend allows at once (see [Parallel requests](#parallel-requests)).
 3. Begins accepting requests.
 
 `Engine::Update()` calls `Http::Tick()` once per frame. Tick drains the main-thread completion queue and invokes each pending callback on the main thread. This is what makes Lua callbacks safe — they always run when no other Lua code is on the stack.
@@ -44,7 +44,7 @@ The same C++ / Lua call works on every platform. The platform-specific code live
 `Engine::Shutdown()` calls `Http::Shutdown()`, which:
 
 1. Sets the cancel flag on every queued request.
-2. Joins the worker thread (it'll abort whatever it's doing).
+2. Joins the worker threads (they abort whatever they are doing).
 3. Drains and discards any leftover completions, logging a warning if there are any.
 4. Tears down the backend.
 
@@ -257,7 +257,7 @@ Disabling SSL verification is per-request and only honoured by backends that all
                   ▲
                   │ atomic completion queue
                   │
-┌─ worker thread (one shared) ────────────────────────────────┐
+┌─ worker thread (one or more) ────────────────────────────────┐
 │  loop:                                                       │
 │    pull next request from queue (cv.wait if empty)           │
 │    backend->PerformRequest(req, cancelFlag, response)        │
@@ -269,7 +269,7 @@ Disabling SSL verification is per-request and only honoured by backends that all
 
 Key implications:
 
-- Requests run **sequentially**. A long-running download will queue up shorter requests behind it. Two concurrent downloads need either a v2 multi-worker change or different `HttpClient` instances (planned).
+- How many requests run at once depends on the platform; see [Parallel requests](#parallel-requests). Where it is more than one, **callbacks can arrive in a different order than the requests were sent**.
 - Callbacks always fire on the main thread. **No mutexes needed** when touching engine state from inside.
 - Cancellation works mid-flight — the backend checks the flag during its read loop.
 - `SendSync` runs the request inline on the calling thread. Use it from worker threads or tools, never from the main thread (it would block the frame).
@@ -350,6 +350,22 @@ HttpResponse r = Http::SendSync(HttpRequest(HttpVerb::Get, url).TimeoutMs(2000))
 if (r.IsSuccess())
     std::cout << r.GetBodyAsString() << '\n';
 ```
+
+## Parallel requests
+
+`HttpBackend::GetMaxConcurrentRequests()` says how many requests the backend may run at the same time. `Http::Initialize` starts that many worker threads (8 at most), all taking from one queue.
+
+| Platform | At once | Why |
+| --- | --- | --- |
+| Windows | 4 | A WinHTTP session handle may be shared between threads |
+| Linux, Mac | 1 | The libcurl calls are made without `CURLOPT_NOSIGNAL`, which is not safe from several threads |
+| Android | 1 | Not verified from several threads |
+| 3DS, Wii / GameCube | 1 | Small memory and a network stack that is not known to be re-entrant |
+| Addon platforms with their own client (Web, PSP) | their own | They do not use this queue |
+
+With one worker, requests run in the order they were sent and a slow host delays everything behind it. With several, a slow host occupies one worker and the rest carry on, but completion order is no longer the send order.
+
+Raising the number for a platform is a one-line override in its backend. Before doing it, check three things: the network library is safe to enter from several threads, the backend keeps no per-request state in members, and the platform has memory for that many connections plus that many response bodies held at once (a TLS session alone costs tens of kilobytes on the consoles).
 
 ## Adding a new backend
 
