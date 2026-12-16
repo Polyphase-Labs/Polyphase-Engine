@@ -5899,7 +5899,19 @@ static void DrawScenePanel()
             const char* nodeIcon = GetNodeIcon(node);
             std::string nodeLabel = std::string(nodeIcon) + " " + node->GetName();
             ImGui::SetNextItemAllowOverlap();
+            if (nodeSelected)
+            {
+                // The stock header colour is also the inspector's section-header colour,
+                // which in most themes is too close to the row background to read as selected.
+                ImGui::PushStyleColor(ImGuiCol_Header, kSelectedColor);
+                ImGui::PushStyleColor(ImGuiCol_HeaderHovered, kSelectedColor);
+                ImGui::PushStyleColor(ImGuiCol_HeaderActive, kSelectedColor);
+            }
             bool nodeOpen = ImGui::TreeNodeEx(nodeLabel.c_str(), nodeFlags);
+            if (nodeSelected)
+            {
+                ImGui::PopStyleColor(3);
+            }
             AlternatingRowBackground();
             EditorExtras::DrawNodeRowDecoration(node);
             bool nodeClicked = ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen();
@@ -15427,6 +15439,7 @@ void EditorImguiDraw()
     // descriptor sets can only be freed once last frame's draw list is done.
     EditorImageCache::RetirePending();
     ProcessPendingFontRebuild();
+    EditorExtras::BeforeNewFrame();
 
     EngineState* engState = GetEngineState();
 

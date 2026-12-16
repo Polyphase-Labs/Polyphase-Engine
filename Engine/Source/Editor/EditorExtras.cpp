@@ -244,6 +244,7 @@ void DrawWindows()
         sCommandsRegistered = true;
         RegisterPaletteCommands();
         SceneTools::RegisterCommands(GetCommandPalette());
+        RegisterLayoutCommands();
     }
 
     UpdateHotkeys();
@@ -375,6 +376,7 @@ void DrawEditMenu()
         SceneTools::UngroupSelected();
     if (ImGui::MenuItem("Batch Rename...", shortcut(EditorAction::Edit_BatchRename).c_str()))
         SceneTools::OpenBatchRename();
+    SceneTools::DrawAlignMenu();
     ImGui::Separator();
     if (ImGui::MenuItem("Selection Back", shortcut(EditorAction::Select_Back).c_str()))
         SceneTools::SelectionBack();

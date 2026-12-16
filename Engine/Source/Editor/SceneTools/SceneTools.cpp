@@ -14,6 +14,7 @@
 #include "Asset.h"
 #include "Nodes/Node.h"
 #include "Nodes/3D/Node3d.h"
+#include "Nodes/3D/Primitive3d.h"
 #include "Property.h"
 #include "World.h"
 #include "Engine.h"
@@ -310,6 +311,135 @@ void UngroupSelected()
     }
 
     am->EndActionGroup();
+}
+
+// ---------------------------------------------------------------------------
+// Align / distribute / drop
+// ---------------------------------------------------------------------------
+
+void AlignSelected(int32_t axis, AlignMode mode)
+{
+    std::vector<Node3D*> nodes = SelectedNode3Ds();
+    if (nodes.size() < 2 || axis < 0 || axis > 2)
+        return;
+
+    float lo = nodes[0]->GetWorldPosition()[axis];
+    float hi = lo;
+    for (Node3D* node : nodes)
+    {
+        const float v = node->GetWorldPosition()[axis];
+        lo = glm::min(lo, v);
+        hi = glm::max(hi, v);
+    }
+
+    float target = nodes[0]->GetWorldPosition()[axis];
+    if (mode == AlignMode::Min) target = lo;
+    if (mode == AlignMode::Max) target = hi;
+    if (mode == AlignMode::Center) target = (lo + hi) * 0.5f;
+
+    std::vector<glm::mat4> transforms;
+    for (Node3D* node : nodes)
+    {
+        glm::mat4 transform = node->GetTransform();
+        transform[3][axis] = target;
+        transforms.push_back(transform);
+    }
+    ActionManager::Get()->EXE_EditTransforms(nodes, transforms);
+}
+
+void DistributeSelected(int32_t axis)
+{
+    std::vector<Node3D*> nodes = SelectedNode3Ds();
+    if (nodes.size() < 3 || axis < 0 || axis > 2)
+        return;
+
+    std::sort(nodes.begin(), nodes.end(), [axis](Node3D* a, Node3D* b)
+    {
+        return a->GetWorldPosition()[axis] < b->GetWorldPosition()[axis];
+    });
+
+    const float lo = nodes.front()->GetWorldPosition()[axis];
+    const float hi = nodes.back()->GetWorldPosition()[axis];
+    const float step = (hi - lo) / (float)(nodes.size() - 1);
+
+    std::vector<glm::mat4> transforms;
+    for (size_t i = 0; i < nodes.size(); ++i)
+    {
+        glm::mat4 transform = nodes[i]->GetTransform();
+        transform[3][axis] = lo + step * (float)i;
+        transforms.push_back(transform);
+    }
+    ActionManager::Get()->EXE_EditTransforms(nodes, transforms);
+}
+
+void DropSelectedToGround()
+{
+    std::vector<Node3D*> nodes = SelectedNode3Ds();
+    World* world = GetWorld(0);
+    if (nodes.empty() || world == nullptr)
+        return;
+
+    std::vector<Node3D*> moved;
+    std::vector<glm::mat4> transforms;
+
+    for (Node3D* node : nodes)
+    {
+        // Its own collision must not catch the ray.
+        Primitive3D* primitive = node->As<Primitive3D>();
+        const bool hadCollision = primitive != nullptr && primitive->IsCollisionEnabled();
+        if (hadCollision)
+            primitive->EnableCollision(false);
+
+        const glm::vec3 start = node->GetWorldPosition();
+        RayTestResult hit;
+        // Group 0x02 is the engine's convention for static environment, as the single-node drop uses.
+        world->RayTest(start, start + glm::vec3(0.0f, -1000.0f, 0.0f), 0x02, hit);
+
+        if (hadCollision)
+            primitive->EnableCollision(true);
+
+        if (hit.mHitNode == nullptr)
+            continue;
+
+        glm::mat4 transform = node->GetTransform();
+        transform[3][1] = hit.mHitPosition.y;
+        moved.push_back(node);
+        transforms.push_back(transform);
+    }
+
+    if (!moved.empty())
+        ActionManager::Get()->EXE_EditTransforms(moved, transforms);
+}
+
+void DrawAlignMenu()
+{
+    const size_t count = SelectedNode3Ds().size();
+
+    if (ImGui::BeginMenu("Align", count >= 2))
+    {
+        static const char* kAxes[3] = { "X", "Y", "Z" };
+        for (int32_t axis = 0; axis < 3; ++axis)
+        {
+            if (ImGui::BeginMenu(kAxes[axis]))
+            {
+                if (ImGui::MenuItem("To First Selected")) AlignSelected(axis, AlignMode::First);
+                if (ImGui::MenuItem("To Lowest"))         AlignSelected(axis, AlignMode::Min);
+                if (ImGui::MenuItem("To Middle"))         AlignSelected(axis, AlignMode::Center);
+                if (ImGui::MenuItem("To Highest"))        AlignSelected(axis, AlignMode::Max);
+                ImGui::EndMenu();
+            }
+        }
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Distribute Evenly", count >= 3))
+    {
+        if (ImGui::MenuItem("Along X")) DistributeSelected(0);
+        if (ImGui::MenuItem("Along Y")) DistributeSelected(1);
+        if (ImGui::MenuItem("Along Z")) DistributeSelected(2);
+        ImGui::EndMenu();
+    }
+    if (ImGui::MenuItem("Drop Selection to Ground", nullptr, false, count >= 1))
+        DropSelectedToGround();
 }
 
 // ---------------------------------------------------------------------------
@@ -802,6 +932,15 @@ void RegisterCommands(CommandPalette* palette)
     palette->AddCommand("Isolate Selection", "View", []() { ToggleIsolate(); }, Shortcut(EditorAction::View_IsolateSelection));
     palette->AddCommand("Toggle Play-Mode Frame", "View", []() { sPlayModeTint = !sPlayModeTint; });
     palette->AddCommand("Measure Tool", "Tools", []() { MeasureTool::Toggle(); }, Shortcut(EditorAction::Tool_Measure));
+    palette->AddCommand("Drop Selection to Ground", "Edit", []() { DropSelectedToGround(); });
+    static const char* kAxisNames[3] = { "X", "Y", "Z" };
+    for (int32_t axis = 0; axis < 3; ++axis)
+    {
+        const std::string name = kAxisNames[axis];
+        palette->AddCommand("Align " + name + " to First Selected", "Edit", [axis]() { AlignSelected(axis, AlignMode::First); });
+        palette->AddCommand("Align " + name + " to Middle", "Edit", [axis]() { AlignSelected(axis, AlignMode::Center); });
+        palette->AddCommand("Distribute Evenly Along " + name, "Edit", [axis]() { DistributeSelected(axis); });
+    }
 }
 
 }

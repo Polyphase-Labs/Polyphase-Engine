@@ -32,14 +32,23 @@ private:
         std::string mCategory;
         std::string mDetail;
         std::function<void()> mRun;
+        bool mRecent = false;
     };
 
     void Gather();
     void Refilter();
+    void Remember(const Entry& entry);
+    void LoadRecent();
+    void SaveRecent();
+    static std::string KeyOf(const Entry& entry);
 
     std::vector<Entry> mCommands;
     std::vector<Entry> mEntries;
     std::vector<int32_t> mResults;
+
+    // Most recent first. Shown at the top when nothing has been typed.
+    std::vector<std::string> mRecent;
+    bool mRecentLoaded = false;
 
     char mQuery[128] = {};
     std::string mLastQuery;

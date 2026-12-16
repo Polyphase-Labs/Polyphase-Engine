@@ -28,6 +28,12 @@ namespace EditorExtras
     void DrawPanelsMenu();
     void DrawToolsMenu();
     void DrawEditMenu();
+
+    // Named dock layouts, saved under Preferences/Layouts. A layout is applied
+    // between frames, from BeforeNewFrame.
+    void DrawLayoutsMenu();
+    void BeforeNewFrame();
+    void RegisterLayoutCommands();
     void DrawNodeContextItems(Node* node);
     void DrawNodeRowDecoration(Node* node);
     void DrawAssetContextItems(AssetStub* stub, AssetDir* dir);

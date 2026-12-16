@@ -32,6 +32,13 @@ namespace SceneTools
     void UngroupSelected();
     void OpenBatchRename();
 
+    enum class AlignMode { First, Min, Center, Max };
+    // axis: 0 = X, 1 = Y, 2 = Z. Each is one undo step.
+    void AlignSelected(int32_t axis, AlignMode mode);
+    void DistributeSelected(int32_t axis);
+    void DropSelectedToGround();
+    void DrawAlignMenu();
+
     void SelectionBack();
     void SelectionForward();
 

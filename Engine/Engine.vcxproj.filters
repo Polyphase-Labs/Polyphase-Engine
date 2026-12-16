@@ -1835,6 +1835,9 @@
     <ClCompile Include="Source\Editor\InputTester\InputTesterPanel.cpp">
       <Filter>Source Files\Editor\InputTester</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Editor\EditorLayouts.cpp">
+      <Filter>Source Files\Editor</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Editor\AssetInsight\SceneCheck.cpp">
       <Filter>Source Files\Editor\AssetInsight</Filter>
     </ClCompile>

@@ -6,6 +6,10 @@
 #include "EditorState.h"
 #include "EditorIcons.h"
 #include "EditorUIHookManager.h"
+#include "Preferences/JsonSettings.h"
+#include "System/System.h"
+
+#include "document.h"
 
 #include "AssetManager.h"
 #include "AssetDir.h"
@@ -91,8 +95,67 @@ void CommandPalette::AddCommand(const std::string& label, const std::string& cat
     mCommands.push_back(entry);
 }
 
+std::string CommandPalette::KeyOf(const Entry& entry)
+{
+    const char* kind = entry.mKind == EntryKind::Asset ? "a:" : (entry.mKind == EntryKind::Node ? "n:" : "c:");
+    return std::string(kind) + entry.mLabel;
+}
+
+static std::string RecentPath()
+{
+    return JsonSettings::GetPreferencesDirectory() + "/CommandPaletteRecent.json";
+}
+
+void CommandPalette::LoadRecent()
+{
+    mRecentLoaded = true;
+    mRecent.clear();
+
+    rapidjson::Document doc;
+    if (!SYS_DoesFileExist(RecentPath().c_str(), false) || !JsonSettings::LoadFromFile(RecentPath(), doc) ||
+        !doc.IsObject() || !doc.HasMember("recent") || !doc["recent"].IsArray())
+    {
+        return;
+    }
+
+    for (rapidjson::SizeType i = 0; i < doc["recent"].Size(); ++i)
+    {
+        if (doc["recent"][i].IsString())
+            mRecent.push_back(doc["recent"][i].GetString());
+    }
+}
+
+void CommandPalette::SaveRecent()
+{
+    rapidjson::Document doc;
+    doc.SetObject();
+    rapidjson::Document::AllocatorType& alloc = doc.GetAllocator();
+    rapidjson::Value list(rapidjson::kArrayType);
+    for (const std::string& key : mRecent)
+        list.PushBack(rapidjson::Value(key.c_str(), alloc), alloc);
+    doc.AddMember("recent", list, alloc);
+    JsonSettings::SaveToFile(RecentPath(), doc);
+}
+
+void CommandPalette::Remember(const Entry& entry)
+{
+    // Nodes belong to one scene, so they aren't worth remembering across sessions.
+    if (entry.mKind == EntryKind::Node)
+        return;
+
+    const std::string key = KeyOf(entry);
+    mRecent.erase(std::remove(mRecent.begin(), mRecent.end(), key), mRecent.end());
+    mRecent.insert(mRecent.begin(), key);
+    if (mRecent.size() > 12)
+        mRecent.resize(12);
+    SaveRecent();
+}
+
 void CommandPalette::Open()
 {
+    if (!mRecentLoaded)
+        LoadRecent();
+
     mOpen = true;
     mJustOpened = true;
     mQuery[0] = '\0';
@@ -247,9 +310,32 @@ void CommandPalette::Refilter()
     std::stable_sort(scored.begin(), scored.end(),
         [](const std::pair<int32_t, int32_t>& a, const std::pair<int32_t, int32_t>& b) { return a.first > b.first; });
 
+    for (Entry& entry : mEntries)
+        entry.mRecent = false;
+
+    // Nothing typed: what was used last comes first, then the rest of the commands.
+    if (commandsByDefault)
+    {
+        for (const std::string& key : mRecent)
+        {
+            for (int32_t i = 0; i < (int32_t)mEntries.size(); ++i)
+            {
+                if (KeyOf(mEntries[i]) == key)
+                {
+                    mEntries[i].mRecent = true;
+                    mResults.push_back(i);
+                    break;
+                }
+            }
+        }
+    }
+
     const size_t kMaxResults = 80;
-    for (size_t i = 0; i < scored.size() && i < kMaxResults; ++i)
-        mResults.push_back(scored[i].second);
+    for (size_t i = 0; i < scored.size() && mResults.size() < kMaxResults; ++i)
+    {
+        if (!mEntries[scored[i].second].mRecent)
+            mResults.push_back(scored[i].second);
+    }
 
     mSelected = 0;
     mScrollToSelected = true;
@@ -321,6 +407,7 @@ void CommandPalette::Draw()
             if (ImGui::Selectable(label.c_str(), row == mSelected, ImGuiSelectableFlags_SpanAllColumns))
             {
                 run = entry.mRun;
+                Remember(entry);
                 close = true;
             }
             if (row == mSelected && mScrollToSelected)
@@ -329,7 +416,7 @@ void CommandPalette::Draw()
                 mScrollToSelected = false;
             }
 
-            std::string right = entry.mCategory;
+            std::string right = entry.mRecent ? ("recent    " + entry.mCategory) : entry.mCategory;
             if (!entry.mDetail.empty())
                 right = entry.mDetail + "    " + right;
             const float rightWidth = ImGui::CalcTextSize(right.c_str()).x;
@@ -343,6 +430,7 @@ void CommandPalette::Draw()
         if (enter && count > 0)
         {
             run = mEntries[mResults[mSelected]].mRun;
+            Remember(mEntries[mResults[mSelected]]);
             close = true;
         }
 

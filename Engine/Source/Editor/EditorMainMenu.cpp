@@ -742,6 +742,8 @@ static void DrawViewMenu()
 
     ImGui::Separator();
 
+    EditorExtras::DrawLayoutsMenu();
+
     if (ImGui::BeginMenu("Panels"))
     {
         if (ImGui::MenuItem("Scene", nullptr, GetEditorState()->mShowLeftPane))

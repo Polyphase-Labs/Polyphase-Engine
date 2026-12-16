@@ -1045,6 +1045,7 @@
     <ClCompile Include="Source\Editor\NodeGraph\NodeGraphPanel.cpp" />
     <ClCompile Include="Source\Editor\Profiling\ProfilingWindow.cpp" />
     <ClCompile Include="Source\Editor\InputTester\InputTesterPanel.cpp" />
+    <ClCompile Include="Source\Editor\EditorLayouts.cpp" />
     <ClCompile Include="Source\Editor\AssetInsight\SceneCheck.cpp" />
     <ClCompile Include="Source\Editor\AssetInsight\AssetPreview.cpp" />
     <ClCompile Include="Source\Editor\SceneTools\MeasureTool.cpp" />
