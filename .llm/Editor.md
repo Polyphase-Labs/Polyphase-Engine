@@ -236,6 +236,8 @@ Rules these follow, and new ones should too: nothing is written into scenes or a
 
 `EditorHotkeyMap::TriggerAction(action)` makes the JustTriggered queries report an action as pressed for one frame, two frames later. The palette uses it for actions handled in `InputManager::UpdateHotkeys`. Viewport-only actions need the cursor over the viewport, so the palette calls those directly instead.
 
+Added since: `AssetInsight/AssetThumbnails` (per-asset 128 px images; meshes and materials go through `Renderer::RenderSecondScreen` in a private world, one per frame, from `EditorExtras::RenderOffscreen` which `Renderer.cpp` calls beside the animation browser's pass), `AssetGrid`, `AssetReplace` (patches the 8-byte id of a reference in asset files; the open scene goes through the undo system instead), duplicate detection (`AssetRecord::mContentHash`, a hash of the file after its header and name), `SceneTools/SceneSearch`, `SceneTools/SceneDiff` (captures the live tree into a temporary `Scene` and compares `Scene::GetNodeDefs()` by persistent id), `EditorLayouts.cpp` (layout presets: `ImGui::ShutdownDock()` + `LoadIniSettingsFromMemory`, only from `EditorExtras::BeforeNewFrame`), `ScriptBookmarks.cpp` (uses `ScriptEditorWindow::GetCursorLocation` / `GoToLine`). The packager writes `Saves/BuildSizes/<target>.json` after the cook loop in `ActionManager::BuildPhase1`; the Storage panel reads it.
+
 User guide: `Documentation/Info/WorkflowTools.md`.
 
 ## Key Constants

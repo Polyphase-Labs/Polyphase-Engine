@@ -19,6 +19,8 @@ class SceneCheck
 {
 public:
     void DrawContent();
+    void SetTarget(const char* name);
+    const char* GetTargetName();
 
     bool mVisible = false;
 

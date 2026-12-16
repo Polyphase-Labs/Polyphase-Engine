@@ -309,6 +309,41 @@ void ScriptEditorWindow::DrawContent()
 // ---------------------------------------------------------------------------
 // File operations
 // ---------------------------------------------------------------------------
+bool ScriptEditorWindow::GetCursorLocation(std::string& outFile, int32_t& outLine)
+{
+    if (!mInitialized || !mEditor)
+        return false;
+
+    ZepEditor_ImGui* zep = AsZep(mEditor);
+    ZepBuffer* buffer = zep->GetActiveBuffer();
+    ZepTabWindow* tabWindow = zep->GetActiveTabWindow();
+    ZepWindow* window = tabWindow ? tabWindow->GetActiveWindow() : nullptr;
+    if (buffer == nullptr || window == nullptr)
+        return false;
+
+    outFile = buffer->GetFilePath().string();
+    outLine = (int32_t)buffer->GetBufferLine(window->GetBufferCursor()) + 1;
+    return !outFile.empty();
+}
+
+void ScriptEditorWindow::GoToLine(const std::string& filePath, int32_t line)
+{
+    OpenFile(filePath);
+    if (!mInitialized || !mEditor)
+        return;
+
+    ZepEditor_ImGui* zep = AsZep(mEditor);
+    ZepBuffer* buffer = zep->GetActiveBuffer();
+    ZepTabWindow* tabWindow = zep->GetActiveTabWindow();
+    ZepWindow* window = tabWindow ? tabWindow->GetActiveWindow() : nullptr;
+    if (buffer == nullptr || window == nullptr)
+        return;
+
+    ByteRange range;
+    if (buffer->GetLineOffsets((long)(line > 0 ? line - 1 : 0), range))
+        window->SetBufferCursor(GlyphIterator(buffer, (unsigned long)range.first));
+}
+
 void ScriptEditorWindow::OpenFile(const std::string& filePath)
 {
     if (!mInitialized)

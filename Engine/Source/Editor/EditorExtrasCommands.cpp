@@ -150,6 +150,15 @@ void RegisterPaletteCommands()
     palette->AddCommand("Toggle Panel: Scene Check", "Panels", []() { TogglePanel(Panel::SceneCheck); });
     palette->AddCommand("Toggle Panel: Find in Scene", "Panels", []() { TogglePanel(Panel::SceneSearch); });
     palette->AddCommand("Toggle Panel: Asset Grid", "Panels", []() { TogglePanel(Panel::AssetGrid); });
+    palette->AddCommand("Toggle Panel: Scene Changes", "Panels", []() { TogglePanel(Panel::SceneDiff); });
+    palette->AddCommand("Script: Toggle Bookmark at Cursor", "Script", []() { ToggleScriptBookmark(); }, Shortcut(EditorAction::Script_ToggleBookmark));
+    palette->AddCommand("Script: Next Bookmark", "Script", []() { NextScriptBookmark(); }, Shortcut(EditorAction::Script_NextBookmark));
+    static const char* kPreviewTargets[] = { "Desktop", "GameCube", "Wii", "3DS", "PSP" };
+    for (const char* target : kPreviewTargets)
+    {
+        const std::string name = target;
+        palette->AddCommand("Preview As: " + name, "View", [name]() { PreviewAs(name.c_str()); });
+    }
     palette->AddCommand("Toggle Thumbnails in Asset Browser", "View", []() { ToggleThumbnailRows(); });
     palette->AddCommand("Find References of Selected Asset", "Tools", []() { ShowReferences(GetEditorState()->GetSelectedAssetStub()); });
 

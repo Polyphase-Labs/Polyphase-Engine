@@ -743,6 +743,7 @@ static void DrawViewMenu()
     ImGui::Separator();
 
     EditorExtras::DrawLayoutsMenu();
+    EditorExtras::DrawPreviewAsMenu();
 
     if (ImGui::BeginMenu("Panels"))
     {

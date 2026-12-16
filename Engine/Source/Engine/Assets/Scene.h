@@ -113,6 +113,7 @@ protected:
 public:
     uint8_t GetIconOverride() const { return mIconOverride; }
     const std::string& GetMenuOverride() const { return mMenuOverride; }
+    const std::vector<SceneNodeDef>& GetNodeDefs() const { return mNodeDefs; }
     const std::vector<Property>* GetRootNodeProperties() const { return mNodeDefs.empty() ? nullptr : &mNodeDefs[0].mProperties; }
 
     bool IsOcclusionCullingEnabled() const { return mOcclusionCullingEnabled; }

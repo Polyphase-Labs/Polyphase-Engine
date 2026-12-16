@@ -14,6 +14,11 @@ public:
 
     void OpenFile(const std::string& filePath);
 
+    // The file and 1-based line the cursor is on. False when no file is open.
+    bool GetCursorLocation(std::string& outFile, int32_t& outLine);
+    // Opens the file if needed and puts the cursor at the start of the line.
+    void GoToLine(const std::string& filePath, int32_t line);
+
     // The editor font atlas was rebuilt: Zep's cached ImFont pointers are stale.
     // sizeRatio = new text scale / old text scale.
     void OnEditorFontsRebuilt(float sizeRatio);

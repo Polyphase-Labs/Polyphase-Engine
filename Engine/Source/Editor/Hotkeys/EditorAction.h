@@ -180,6 +180,8 @@ enum class EditorAction : int32_t
     Select_Forward,
     View_IsolateSelection,
     Tool_Measure,
+    Script_ToggleBookmark,
+    Script_NextBookmark,
 
     Count
 };

@@ -164,6 +164,17 @@ void CommandPalette::Open()
     Gather();
 }
 
+void CommandPalette::AddTransient(const std::string& label, const std::string& category, std::function<void()> run)
+{
+    Entry entry;
+    entry.mKind = EntryKind::Command;
+    entry.mLabel = label;
+    entry.mLower = ToLower(label + " " + category);
+    entry.mCategory = category;
+    entry.mRun = run;
+    mEntries.push_back(entry);
+}
+
 void CommandPalette::Close()
 {
     mOpen = false;
@@ -174,6 +185,9 @@ void CommandPalette::Close()
 void CommandPalette::Gather()
 {
     mEntries = mCommands;
+
+    if (mProvider)
+        mProvider(this);
 
     // Menu items that addons registered.
     EditorUIHookManager* hookMgr = EditorUIHookManager::Get();

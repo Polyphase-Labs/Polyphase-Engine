@@ -205,6 +205,8 @@ static const EditorActionInfo sActionMetadata[(int32_t)EditorAction::Count] =
     { "Selection: Forward",       "Edit", "Go forward again after going back",                       "Select_Forward",        KB(POLYPHASE_KEY_RIGHT, false, false, true) },
     { "View: Isolate Selection",  "View", "Hide everything except the selection; press again to restore", "View_IsolateSelection", KB(POLYPHASE_KEY_H, false, true, false) },
     { "Tool: Measure",            "Tool", "Measure the distance between points in the viewport",      "Tool_Measure",          KeyBinding() },
+    { "Script: Toggle Bookmark",  "Tool", "Add or remove a bookmark at the script editor's cursor",    "Script_ToggleBookmark", KB(POLYPHASE_KEY_B, true, false, true) },
+    { "Script: Next Bookmark",    "Tool", "Jump to the next script bookmark",                          "Script_NextBookmark",   KB(POLYPHASE_KEY_N, true, false, true) },
 };
 
 const EditorActionInfo& GetEditorActionInfo(EditorAction action)

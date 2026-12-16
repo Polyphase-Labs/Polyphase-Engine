@@ -2629,6 +2629,11 @@ void ActionManager::BuildPhase1()
         }
     }
 
+    // What each asset weighs once cooked for this target. Written to the project after
+    // the cook so the Storage panel can show build sizes even when the loose files are
+    // later embedded or packed into Content.pak.
+    std::vector<std::pair<std::string, uint64_t>> cookedSizes;
+
     std::function<void(AssetDir*, bool)> saveDir = [&](AssetDir* dir, bool engine)
     {
         if (dir == nullptr)
@@ -2735,6 +2740,13 @@ void ActionManager::BuildPhase1()
                 stub->mAsset->SaveFile(packFile.c_str(), platform);
             }
 
+            if (FILE* cookedFile = fopen(packFile.c_str(), "rb"))
+            {
+                fseek(cookedFile, 0, SEEK_END);
+                cookedSizes.push_back({ stub->mAsset->GetName(), (uint64_t)ftell(cookedFile) });
+                fclose(cookedFile);
+            }
+
             if (true)
             {
                 AssetManager::Get()->SaveAsset(*stub);
@@ -2785,6 +2797,35 @@ void ActionManager::BuildPhase1()
 
     saveDir(engineAssetDir, true);
     saveDir(projectAssetDir, false);
+
+    // Size manifest for the Storage panel: Saves/BuildSizes/<target>.json.
+    {
+        const std::string& sizeProjDir = GetEngineState()->mProjectDirectory;
+        if (!sizeProjDir.empty() && !cookedSizes.empty())
+        {
+            const std::string label = !mBuildState.mTargetId.empty() ? mBuildState.mTargetId : std::string(GetPlatformString(platform));
+
+            std::string json = "{\n  \"target\": \"" + label + "\",\n  \"assets\": {\n";
+            for (size_t i = 0; i < cookedSizes.size(); ++i)
+            {
+                std::string name;
+                for (char c : cookedSizes[i].first)
+                {
+                    if (c == '"' || c == '\\')
+                        name += '\\';
+                    name += c;
+                }
+                json += "    \"" + name + "\": " + std::to_string(cookedSizes[i].second) + (i + 1 < cookedSizes.size() ? ",\n" : "\n");
+            }
+            json += "  }\n}\n";
+
+            CreateDir((sizeProjDir + "Saves").c_str());
+            CreateDir((sizeProjDir + "Saves/BuildSizes").c_str());
+
+            Stream sizeStream(json.c_str(), (uint32_t)json.size());
+            sizeStream.WriteFile((sizeProjDir + "Saves/BuildSizes/" + label + ".json").c_str());
+        }
+    }
 
     // (2b) Copy raw (non-.oct) assets that AssetManager tracks via mRawAssetEntries.
     // These are .mp4 / .json / .png / .txt etc. — invisible to the runtime asset

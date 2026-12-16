@@ -18,6 +18,8 @@
 #include "SceneTools/NodePresets.h"
 #include "SceneTools/MeasureTool.h"
 #include "SceneTools/SceneSearch.h"
+#include "SceneTools/SceneDiff.h"
+#include "GamePreview/GamePreview.h"
 #include "Hotkeys/EditorAction.h"
 #include "Hotkeys/EditorHotkeyMap.h"
 #include "Preferences/JsonSettings.h"
@@ -37,6 +39,7 @@
 #include "imgui.h"
 #include "imgui_dock.h"
 
+#include <cstring>
 #include <set>
 #include <string>
 #include <vector>
@@ -50,6 +53,7 @@
 #define SCENE_CHECK_DOCK ICON_MATERIAL_SYMBOLS_WARNING "  Scene Check"
 #define SCENE_SEARCH_DOCK ICON_IC_BASELINE_SEARCH "  Find in Scene"
 #define ASSET_GRID_DOCK ICON_MATERIAL_SYMBOLS_IMAGE_SEARCH_SHARP "  Asset Grid"
+#define SCENE_DIFF_DOCK ICON_MATERIAL_SYMBOLS_DOCUMENT_SEARCH_SHARP "  Scene Changes"
 
 namespace EditorExtras
 {
@@ -89,6 +93,7 @@ static void SaveState()
     JsonSettings::SetBool(doc, "sceneCheckOpen", GetSceneCheck()->mVisible);
     JsonSettings::SetBool(doc, "sceneSearchOpen", GetSceneSearch()->mVisible);
     JsonSettings::SetBool(doc, "assetGridOpen", GetAssetGrid()->mVisible);
+    JsonSettings::SetBool(doc, "sceneDiffOpen", GetSceneDiff()->mVisible);
     JsonSettings::SetBool(doc, "thumbnailRows", sThumbnailRows);
     JsonSettings::SetBool(doc, "playModeFrame", SceneTools::PlayModeTintEnabled());
 
@@ -112,6 +117,7 @@ static void LoadState()
     GetSceneCheck()->mVisible = JsonSettings::GetBool(doc, "sceneCheckOpen", false);
     GetSceneSearch()->mVisible = JsonSettings::GetBool(doc, "sceneSearchOpen", false);
     GetAssetGrid()->mVisible = JsonSettings::GetBool(doc, "assetGridOpen", false);
+    GetSceneDiff()->mVisible = JsonSettings::GetBool(doc, "sceneDiffOpen", false);
     sThumbnailRows = JsonSettings::GetBool(doc, "thumbnailRows", false);
     SceneTools::PlayModeTintEnabled() = JsonSettings::GetBool(doc, "playModeFrame", true);
 }
@@ -189,6 +195,7 @@ void DrawDocks()
     DrawDock(SCENE_CHECK_DOCK, ASSETS_DOCK, GetSceneCheck()->mVisible, 0, []() { GetSceneCheck()->DrawContent(); });
     DrawDock(SCENE_SEARCH_DOCK, ASSETS_DOCK, GetSceneSearch()->mVisible, 0, []() { GetSceneSearch()->DrawContent(); });
     DrawDock(ASSET_GRID_DOCK, ASSETS_DOCK, GetAssetGrid()->mVisible, 0, []() { GetAssetGrid()->DrawContent(); });
+    DrawDock(SCENE_DIFF_DOCK, ASSETS_DOCK, GetSceneDiff()->mVisible, 0, []() { GetSceneDiff()->DrawContent(); });
 
     ImGui::PopStyleColor();
 }
@@ -231,6 +238,11 @@ void TogglePanel(Panel panel)
     case Panel::SceneCheck: GetSceneCheck()->mVisible = !GetSceneCheck()->mVisible; break;
     case Panel::SceneSearch: GetSceneSearch()->mVisible = !GetSceneSearch()->mVisible; break;
     case Panel::AssetGrid: GetAssetGrid()->mVisible = !GetAssetGrid()->mVisible; break;
+    case Panel::SceneDiff:
+        GetSceneDiff()->mVisible = !GetSceneDiff()->mVisible;
+        if (GetSceneDiff()->mVisible)
+            GetSceneDiff()->Refresh();
+        break;
     }
     SaveState();
 }
@@ -261,9 +273,11 @@ void DrawWindows()
         RegisterPaletteCommands();
         SceneTools::RegisterCommands(GetCommandPalette());
         RegisterLayoutCommands();
+        GetCommandPalette()->SetProvider([](CommandPalette* palette) { AddScriptBookmarkCommands(palette); });
     }
 
     UpdateHotkeys();
+    UpdateScriptBookmarkHotkeys();
     SceneTools::Update();
     SceneTools::DrawWindows();
     NodeMarks::Get()->DrawWindows();
@@ -298,6 +312,8 @@ void DrawPanelsMenu()
         TogglePanel(Panel::SceneSearch);
     if (ImGui::MenuItem("Asset Grid", nullptr, GetAssetGrid()->mVisible))
         TogglePanel(Panel::AssetGrid);
+    if (ImGui::MenuItem("Scene Changes", nullptr, GetSceneDiff()->mVisible))
+        TogglePanel(Panel::SceneDiff);
     ImGui::Separator();
     if (ImGui::MenuItem("Thumbnails in Asset Browser", nullptr, sThumbnailRows))
         ToggleThumbnailRows();
@@ -311,6 +327,7 @@ void DrawToolsMenu()
         GetCommandPalette()->Open();
     if (ImGui::MenuItem("Measure", nullptr, MeasureTool::IsActive()))
         MeasureTool::Toggle();
+    DrawScriptBookmarksMenu();
 }
 
 void DrawNodeContextItems(Node* node)
@@ -412,6 +429,32 @@ void DrawEditMenu()
 void OnBeforeSceneCapture()
 {
     SceneTools::EndIsolate();
+}
+
+void PreviewAs(const char* target)
+{
+    // The Game Preview's console lighting follows its preset name when no build target
+    // is set, so picking the preset is what switches the look.
+    const bool desktop = strcmp(target, "Desktop") == 0;
+    GetGamePreview()->SelectPresetByName(desktop ? "Project Settings" : target);
+    GetSceneCheck()->SetTarget(target);
+}
+
+void DrawPreviewAsMenu()
+{
+    if (!ImGui::BeginMenu("Preview As"))
+        return;
+
+    static const char* kTargets[] = { "Desktop", "GameCube", "Wii", "3DS", "PSP" };
+    const char* current = GetSceneCheck()->GetTargetName();
+    for (const char* target : kTargets)
+    {
+        if (ImGui::MenuItem(target, nullptr, strcmp(current, target) == 0))
+            PreviewAs(target);
+    }
+    ImGui::Separator();
+    ImGui::TextDisabled("Sets the Game Preview resolution and the Scene Check budget.");
+    ImGui::EndMenu();
 }
 
 void ToggleThumbnailRows()

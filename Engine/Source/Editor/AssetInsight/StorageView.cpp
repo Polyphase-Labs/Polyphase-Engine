@@ -6,6 +6,9 @@
 
 #include "EditorState.h"
 #include "EditorIcons.h"
+#include "Preferences/JsonSettings.h"
+
+#include "document.h"
 
 #include "AssetManager.h"
 #include "Asset.h"
@@ -106,6 +109,23 @@ void StorageView::RefreshCookedTargets()
         SYS_IterateDirectory(entry);
     }
     SYS_CloseDirectory(entry);
+
+    // Builds that left a size manifest, whether or not their loose files survived.
+    DirEntry manifest;
+    SYS_OpenDirectory(projDir + "Saves/BuildSizes/", manifest);
+    while (manifest.mValid)
+    {
+        std::string file = manifest.mFilename;
+        const std::string ext = ".json";
+        if (!manifest.mDirectory && file.size() > ext.size() && file.compare(file.size() - ext.size(), ext.size(), ext) == 0)
+        {
+            const std::string name = file.substr(0, file.size() - ext.size());
+            if (std::find(mCookedTargets.begin(), mCookedTargets.end(), name) == mCookedTargets.end())
+                mCookedTargets.push_back(name);
+        }
+        SYS_IterateDirectory(manifest);
+    }
+    SYS_CloseDirectory(manifest);
 }
 
 void StorageView::LoadCookedSizes(const std::string& target)
@@ -113,7 +133,25 @@ void StorageView::LoadCookedSizes(const std::string& target)
     mCookedTarget = target;
     mCookedSizes.clear();
     if (!target.empty())
-        GatherCookedFiles(GetEngineState()->mProjectDirectory + "Packaged/" + target + "/", mCookedSizes, 0);
+    {
+        // The packager's manifest is exact and covers embedded and packed builds.
+        // Without one (a build made before manifests existed), fall back to the loose files.
+        const std::string manifestPath = GetEngineState()->mProjectDirectory + "Saves/BuildSizes/" + target + ".json";
+        rapidjson::Document doc;
+        if (SYS_DoesFileExist(manifestPath.c_str(), false) && JsonSettings::LoadFromFile(manifestPath, doc) &&
+            doc.IsObject() && doc.HasMember("assets") && doc["assets"].IsObject())
+        {
+            for (auto it = doc["assets"].MemberBegin(); it != doc["assets"].MemberEnd(); ++it)
+            {
+                if (it->value.IsUint64())
+                    mCookedSizes[it->name.GetString()] = it->value.GetUint64();
+            }
+        }
+        else
+        {
+            GatherCookedFiles(GetEngineState()->mProjectDirectory + "Packaged/" + target + "/", mCookedSizes, 0);
+        }
+    }
     mRowsDirty = true;
 }
 
@@ -258,8 +296,8 @@ void StorageView::DrawToolbar()
     }
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Source on disk is the size of each asset file in the project.\n"
-                          "A built size is read from the loose files of the last package for that target.\n"
-                          "Builds that embed assets or pack them into Content.pak have no loose files to read.");
+                          "A built size comes from the size list the packager writes for each target.\n"
+                          "Builds made before that list existed are read from their loose files instead.");
 
     // Types present in the data.
     const std::vector<AssetRecord>& records = AssetDatabase::Get()->GetRecords();

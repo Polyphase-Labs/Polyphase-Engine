@@ -222,6 +222,20 @@ uint32_t GamePreview::GetSelectedPresetHeight()
     return GetCurrentPreset().mHeight;
 }
 
+bool GamePreview::SelectPresetByName(const std::string& namePart)
+{
+    const std::vector<ResolutionPreset> presets = GetAllPresets();
+    for (int32_t i = 0; i < (int32_t)presets.size(); ++i)
+    {
+        if (presets[i].mName.find(namePart) != std::string::npos)
+        {
+            mSelectedPresetIndex = i;
+            return true;
+        }
+    }
+    return false;
+}
+
 std::string GamePreview::GetSelectedPresetName()
 {
     return GetCurrentPreset().mName;

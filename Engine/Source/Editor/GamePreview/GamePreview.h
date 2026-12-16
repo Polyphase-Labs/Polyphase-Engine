@@ -43,6 +43,8 @@ public:
     uint32_t GetSelectedPresetWidth();
     uint32_t GetSelectedPresetHeight();
     std::string GetSelectedPresetName();
+    // Selects the first preset whose name contains namePart. False if there is none.
+    bool SelectPresetByName(const std::string& namePart);
 
     // Capture the current color target into RGBA bytes (no disk write).
     // Returns false if the preview is not currently rendered (no color target).

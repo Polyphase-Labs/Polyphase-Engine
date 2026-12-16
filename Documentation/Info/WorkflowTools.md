@@ -16,6 +16,13 @@ A set of editor panels and commands for finding things, keeping a scene tidy and
 | Selection back / forward | Edit menu | Alt+Left / Alt+Right |
 | Isolate selection | Edit menu, node right-click menu | Shift+H |
 | Measure | Tools > Measure | unbound |
+| Find in Scene | View > Panels > Find in Scene | |
+| Scene Changes | View > Panels > Scene Changes | |
+| Asset Grid | View > Panels > Asset Grid | |
+| Layouts | View > Layouts | |
+| Preview As | View > Preview As | |
+| Align, distribute, drop | Edit menu | |
+| Script bookmarks | Tools > Script Bookmarks | Ctrl+Alt+B, Ctrl+Alt+N |
 
 Every key can be changed in Edit > Editor Hotkeys.
 
@@ -32,6 +39,8 @@ Start the query with a symbol to narrow it:
 | `@` | nodes in the open scene |
 
 Choosing a scene opens it. Choosing another asset selects it and shows it in the asset browser. Choosing a node selects it and frames it in the viewport.
+
+With nothing typed, the palette lists what you used most recently, then the rest of the commands.
 
 ## Favorites
 
@@ -54,6 +63,19 @@ The Unused Assets tab lists project assets that no other asset and no script ref
 
 The editor finds references by reading the asset files, without loading them, so a scan of a large project is quick and uses little memory. Scripts and UI documents are searched for asset names in quotes. An asset that is only ever loaded by a name put together in code will be listed as unused, so check before deleting. Press Rescan after importing, deleting or saving assets.
 
+### Replacing an asset everywhere
+
+Replace References, next to the asset's name, points everything that uses it at another asset of the same type.
+
+- Asset files are changed on disk straight away. A copy of each original is written to `Saves/AssetReplaceBackup` first.
+- The open scene is changed in memory, as one undo step. Save it to keep the change.
+- An asset with unsaved changes is skipped, and the result line says how many were.
+- Scripts that mention the old asset by name are counted but not edited.
+
+### Duplicates
+
+The Duplicates tab lists project assets whose contents are identical byte for byte, whatever they are called. Keep One on a copy points every reference to the others at it. The others then appear under Unused Assets and can be deleted.
+
 ## Storage
 
 Every asset by size.
@@ -64,11 +86,21 @@ Every asset by size.
 
 Filter by type, by name or folder, by minimum size, and by scope (project, addons, engine). Only unused keeps the assets nothing refers to.
 
-The size is the source file on disk by default. To see what a build contains, pick a packaged build from the same menu: the sizes then come from the loose asset files in `Packaged/<target>`. A build that embeds its assets or packs them into `Content.pak` has no loose files to read.
+The size is the source file on disk by default. To see what a build contains, pick a packaged build from the same menu.
 
 Set a budget in megabytes to compare the listed total against a disc or cartridge size; the total turns red when it goes over. Export CSV writes the listed rows to `Saves/StorageReport.csv`.
 
 Click a row or rectangle to select the asset; double-click to show it in the asset browser. The right-click menu has Reveal in Asset Browser, Reveal in File Explorer, Find References and Add to Favorites.
+
+Build sizes come from a list the packager writes for each target into `Saves/BuildSizes`, so they are exact and include builds that embed their assets or use `Content.pak`. Package the project once after updating the editor to get the list.
+
+## Asset Grid and thumbnails
+
+Asset Grid shows the asset browser's current folder as a grid of pictures. It follows the asset browser, so moving in one moves the other. Click to select, double-click to open, drag an asset out into the scene or an inspector slot.
+
+Thumbnails in Asset Browser, in the same menu, puts the picture in front of each row of the normal asset tree instead.
+
+A texture is shown as itself. A static mesh is rendered once, and a material is rendered on a sphere. Other asset types keep their icon. Pictures are made one per frame as they scroll into view and are kept until the editor closes.
 
 ## Scene Check
 
@@ -83,6 +115,16 @@ Counts what the open scene draws and compares it with a budget for the target yo
 Click a finding to select the node.
 
 The budgets are starting points, not limits measured on hardware. Tick Edit budgets and set them to what your game can afford on each target. Texture memory is counted uncompressed, so a cooked console build usually uses less.
+
+## Find in Scene
+
+Lists the nodes in the open scene that match what you fill in: part of the name, part of the node type (Light, StaticMesh, Audio), a tag, and a property condition such as `Radius > 10` or `Visible = false`. Leave the value empty to find every node that has the property at all.
+
+Select All selects the results. To change them together, name a property and a value and press Apply to All: the property is set on every result as one undo step. Numbers, text and true or false can be set this way; one number sets all three axes of a vector.
+
+## Scene Changes
+
+Compares the scene as it is now with the version saved on disk and lists the difference: nodes added, nodes removed, nodes renamed or moved to another parent, and every property that changed with its old and new value. Click an entry to select the node. Press Compare with Saved to refresh.
 
 ## Marks, notes and presets
 
@@ -106,6 +148,18 @@ Marks are saved to `EditorData/SceneMarks.json` and presets to `EditorData/Prese
 - **Isolate** hides everything except the selection. Lights stay on. Press the key again to show everything. Isolation is undone automatically before a scene is saved and before play starts, so it is never saved by accident.
 - **Measure** lets you click points in the 3D viewport and shows each segment's length, the total and the angle at every corner. A point lands on whatever has collision under the cursor, and on the ground plane otherwise. Right-click removes the last point; Esc ends.
 
+- **Align** moves the selected nodes onto the same X, Y or Z: the first one selected, the lowest, the middle or the highest. **Distribute Evenly** spaces three or more nodes equally between the two outermost. **Drop Selection to Ground** drops every selected node onto the surface below it.
+
+## Layouts and previewing a target
+
+View > Layouts saves the current panel arrangement under a name and switches to a saved one. Reset to Default restores the stock arrangement.
+
+View > Preview As sets the Game Preview to a target's resolution and Scene Check to that target's budget in one step. With no build target chosen for the project, the Game Preview also switches to console lighting for a console target. It does not imitate a console's colour depth or texture limits.
+
+## Script bookmarks
+
+In the built-in script editor, Ctrl+Alt+B adds or removes a bookmark on the cursor's line and Ctrl+Alt+N jumps to the next one. Tools > Script Bookmarks lists them, and they also appear in the command palette. Right-click one in the menu to remove it.
+
 While the game is playing in the editor, the window has a coloured frame and a reminder that changes made now are lost when play stops. Turn it off with Toggle Play-Mode Frame in the command palette.
 
 ## Files these tools write
@@ -117,5 +171,8 @@ While the game is playing in the editor, the window has a coloured frame and a r
 | `EditorData/Presets/` | Property presets | Yes |
 | `Saves/Favorites.user.json` | Personal favourite groups | No |
 | `Saves/StorageReport.csv` | The last exported storage report | No |
+| `Saves/AssetReplaceBackup/` | Originals of files changed by Replace References | No |
+| `Saves/BuildSizes/` | Per-target asset sizes written by the packager | No |
+| `Saves/ScriptBookmarks.json` | Script bookmarks | No |
 
 A project that never uses a tool gets none of its files.

@@ -95,6 +95,28 @@ static bool IsPowerOfTwo(uint32_t value)
     return value != 0 && (value & (value - 1)) == 0;
 }
 
+void SceneCheck::SetTarget(const char* name)
+{
+    if (!mBudgetsLoaded)
+        LoadBudgets();
+    for (int32_t i = 0; i < (int32_t)mBudgets.size(); ++i)
+    {
+        if (strcmp(mBudgets[i].mName, name) == 0)
+        {
+            mTarget = i;
+            mRefreshTimer = 0.0f;
+            SaveBudgets();
+        }
+    }
+}
+
+const char* SceneCheck::GetTargetName()
+{
+    if (!mBudgetsLoaded)
+        LoadBudgets();
+    return mBudgets[mTarget].mName;
+}
+
 void SceneCheck::Refresh()
 {
     mIssues.clear();

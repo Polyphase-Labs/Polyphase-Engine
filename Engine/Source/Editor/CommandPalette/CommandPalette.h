@@ -21,6 +21,11 @@ public:
     void AddCommand(const std::string& label, const std::string& category,
                     std::function<void()> run, const std::string& shortcut = "");
 
+    // A command for this opening only, added from the provider below.
+    void AddTransient(const std::string& label, const std::string& category, std::function<void()> run);
+    // Called each time the palette opens, to add commands whose list changes at run time.
+    void SetProvider(std::function<void(CommandPalette*)> provider) { mProvider = provider; }
+
 private:
     enum class EntryKind { Command, Asset, Node };
 
@@ -43,6 +48,7 @@ private:
     static std::string KeyOf(const Entry& entry);
 
     std::vector<Entry> mCommands;
+    std::function<void(CommandPalette*)> mProvider;
     std::vector<Entry> mEntries;
     std::vector<int32_t> mResults;
 

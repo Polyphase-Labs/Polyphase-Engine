@@ -5,6 +5,7 @@
 class Node;
 class AssetDir;
 struct AssetStub;
+class CommandPalette;
 
 // The one place the main editor UI calls into the workflow panels and tools
 // (Favorites, command palette, asset references, storage view, scene tools).
@@ -20,6 +21,7 @@ namespace EditorExtras
         SceneCheck,
         SceneSearch,
         AssetGrid,
+        SceneDiff,
     };
 
     void TogglePanel(Panel panel);
@@ -37,6 +39,17 @@ namespace EditorExtras
     void DrawLayoutsMenu();
     void BeforeNewFrame();
     void RegisterLayoutCommands();
+
+    // Script bookmarks (ScriptBookmarks.cpp).
+    void ToggleScriptBookmark();
+    void NextScriptBookmark();
+    void DrawScriptBookmarksMenu();
+    void UpdateScriptBookmarkHotkeys();
+    void AddScriptBookmarkCommands(CommandPalette* palette);
+
+    // Sets the Game Preview resolution and the Scene Check budget to one target.
+    void PreviewAs(const char* target);
+    void DrawPreviewAsMenu();
     void DrawNodeContextItems(Node* node);
     void DrawNodeRowDecoration(Node* node);
     void DrawAssetContextItems(AssetStub* stub, AssetDir* dir);
