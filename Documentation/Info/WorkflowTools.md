@@ -181,7 +181,7 @@ View > Preview As sets the Game Preview to a target's resolution and Scene Check
 
 In the built-in script editor, Ctrl+Alt+B adds or removes a bookmark on the cursor's line and Ctrl+Alt+N jumps to the next one. Tools > Script Bookmarks lists them, and they also appear in the command palette. Right-click one in the menu to remove it.
 
-While the game is playing in the editor, the window has a coloured frame and a reminder that changes made now are lost when play stops. Turn it off with Toggle Play-Mode Frame in the command palette.
+While the game is playing in the editor, the window has a thin frame in the theme's accent colour. A reminder that changes made now are lost when play stops appears at the bottom edge for a few seconds and then fades. Turn both off with Toggle Play-Mode Frame in the command palette.
 
 ## Files these tools write
 

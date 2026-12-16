@@ -818,31 +818,68 @@ bool& PlayModeTintEnabled()
     return sPlayModeTint;
 }
 
-static void DrawBanner(const char* text, ImU32 color, float yOffset)
+// A small pill along the bottom edge, in the theme's own colours: popup background,
+// normal text, and the accent as an outline and marker. `row` stacks pills upward.
+static void DrawBanner(const char* text, const ImVec4& accent, int32_t row, float alpha)
 {
+    if (alpha <= 0.0f)
+        return;
+
+    const ImGuiStyle& style = ImGui::GetStyle();
     ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImDrawList* draw = ImGui::GetForegroundDrawList();
 
+    ImVec4 background = style.Colors[ImGuiCol_PopupBg];
+    background.w = 0.94f * alpha;
+    ImVec4 outline = accent;
+    outline.w *= alpha;
+    ImVec4 textColor = style.Colors[ImGuiCol_Text];
+    textColor.w *= alpha;
+
     const ImVec2 size = ImGui::CalcTextSize(text);
-    const ImVec2 pad(10.0f, 4.0f);
-    const ImVec2 min(viewport->Pos.x + (viewport->Size.x - size.x) * 0.5f - pad.x, viewport->Pos.y + yOffset);
-    const ImVec2 max(min.x + size.x + pad.x * 2.0f, min.y + size.y + pad.y * 2.0f);
-    draw->AddRectFilled(min, max, color, 4.0f);
-    draw->AddText(ImVec2(min.x + pad.x, min.y + pad.y), IM_COL32(255, 255, 255, 255), text);
+    const float dot = size.y * 0.45f;
+    const ImVec2 pad(style.FramePadding.x + 6.0f, style.FramePadding.y + 2.0f);
+    const float width = size.x + dot + 8.0f + pad.x * 2.0f;
+    const float height = size.y + pad.y * 2.0f;
+    const ImVec2 min(viewport->Pos.x + (viewport->Size.x - width) * 0.5f,
+                     viewport->Pos.y + viewport->Size.y - 12.0f - (height + 6.0f) * float(row + 1) + 6.0f);
+    const ImVec2 max(min.x + width, min.y + height);
+    const float rounding = style.FrameRounding > 0.0f ? style.FrameRounding : 3.0f;
+
+    draw->AddRectFilled(min, max, ImGui::GetColorU32(background), rounding);
+    draw->AddRect(min, max, ImGui::GetColorU32(outline), rounding, 0, 1.0f);
+    draw->AddCircleFilled(ImVec2(min.x + pad.x + dot * 0.5f, (min.y + max.y) * 0.5f), dot * 0.5f, ImGui::GetColorU32(outline));
+    draw->AddText(ImVec2(min.x + pad.x + dot + 8.0f, min.y + pad.y), ImGui::GetColorU32(textColor), text);
 }
 
 static void DrawOverlays()
 {
+    const ImGuiStyle& style = ImGui::GetStyle();
     ImGuiViewport* viewport = ImGui::GetMainViewport();
-    float bannerY = ImGui::GetFrameHeight() + 6.0f;
+    const ImVec4 accent = style.Colors[ImGuiCol_CheckMark];
+    int32_t row = 0;
 
+    static float sPlayTime = 0.0f;
     if (sPlayModeTint && IsPlayingInEditor())
     {
-        const ImU32 color = IM_COL32(214, 120, 40, 255);
+        // The frame stays for as long as the game runs. The sentence is a
+        // reminder, not a status: it shows for a few seconds and then fades.
+        ImVec4 frame = accent;
+        frame.w *= 0.85f;
         ImGui::GetForegroundDrawList()->AddRect(viewport->Pos,
-            ImVec2(viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y), color, 0.0f, 0, 4.0f);
-        DrawBanner("Playing: changes made now are lost when play stops", color, bannerY);
-        bannerY += ImGui::GetFrameHeight() + 6.0f;
+            ImVec2(viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y), ImGui::GetColorU32(frame), 0.0f, 0, 2.0f);
+
+        sPlayTime += ImGui::GetIO().DeltaTime;
+        const float alpha = glm::clamp(5.0f - sPlayTime, 0.0f, 1.0f);
+        if (alpha > 0.0f)
+        {
+            DrawBanner("Playing: changes made now are lost when play stops", accent, row, alpha);
+            ++row;
+        }
+    }
+    else
+    {
+        sPlayTime = 0.0f;
     }
 
     if (sIsolating)
@@ -851,7 +888,7 @@ static void DrawOverlays()
         const std::string key = Shortcut(EditorAction::View_IsolateSelection);
         if (!key.empty())
             text += "  (" + key + " to show everything)";
-        DrawBanner(text.c_str(), IM_COL32(60, 90, 200, 255), bannerY);
+        DrawBanner(text.c_str(), accent, row, 1.0f);
     }
 }
 
