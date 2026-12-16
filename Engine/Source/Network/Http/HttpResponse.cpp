@@ -1,4 +1,5 @@
 #include "Network/Http/HttpResponse.h"
+#include "AssetManager.h"
 
 #include "Stream.h"
 #include "Log.h"
@@ -48,6 +49,9 @@ Texture* HttpResponse::GetTexture() const
         delete tex;
         return nullptr;
     }
+    // Widgets drop a texture the asset manager doesn't know (see ResolveQuadTexture),
+    // and registering is also what frees it once nothing references it.
+    AssetManager::Get()->RegisterTransientAsset(tex);
     return tex;
 }
 
@@ -76,5 +80,6 @@ SoundWave* HttpResponse::GetSoundWave() const
         delete snd;
         return nullptr;
     }
+    AssetManager::Get()->RegisterTransientAsset(snd);
     return snd;
 }
