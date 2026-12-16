@@ -33,6 +33,7 @@
 #include "World.h"
 #include "ScriptUtils.h"
 #include "NetworkManager.h"
+#include "Network/Http/HttpClient.h"
 #include "AssetDir.h"
 #include "TimerManager.h"
 #include "AudioManager.h"
@@ -1320,6 +1321,10 @@ void EditorState::EndPlayInEditor()
     EditorProgress::SetStatus("Destroying scene nodes...");
     GetWorld(0)->DestroyRootNode();
     GetTimerManager()->ClearAllTimers();
+
+    // Requests the game sent are still queued or downloading, and their callbacks
+    // point at the nodes that were just destroyed.
+    Http::CancelAll(true);
 
     EditorProgress::SetStatus("Stopping audio...");
     AudioManager::StopAllSounds();

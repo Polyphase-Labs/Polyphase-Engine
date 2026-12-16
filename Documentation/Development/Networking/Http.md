@@ -165,6 +165,8 @@ h.Cancel();
 bool wasCancelled = h.IsCancelled();
 ```
 
+`Http::CancelAll(playSessionOnly = false)` cancels every queued and running request and discards the callbacks without running them, for use when the objects those callbacks capture are being destroyed. It must be called on the main thread. The editor calls `Http::CancelAll(true)` when play stops, which touches only requests sent during play and leaves requests from the editor and from addons alone.
+
 `Cancel()` flips an `std::atomic<bool>` shared with the worker thread. Backends poll the flag during their request loop and abort cleanly. The callback still fires with `HttpError::Cancelled`.
 
 ### `HttpVerb` and `HttpError` enums

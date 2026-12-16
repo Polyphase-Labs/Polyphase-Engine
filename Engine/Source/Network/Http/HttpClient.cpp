@@ -55,6 +55,7 @@ namespace
         HttpResponseCallback                  callback;
         std::shared_ptr<std::atomic<bool>>    cancelFlag;
         std::shared_ptr<HttpProgress>         progress;
+        bool                                  duringPlay = false;
     };
 
     struct CompletedRequest
@@ -62,6 +63,8 @@ namespace
         uint64_t                              id = 0;
         HttpResponseCallback                  callback;
         HttpResponse                          response;
+        bool                                  duringPlay = false;
+        bool                                  dropped = false;   // cancelled by CancelAll: never call back
     };
 
     struct ClientState
@@ -72,6 +75,8 @@ namespace
         std::condition_variable           queueCv;
         std::deque<PendingRequest>        queue;
         std::shared_ptr<std::atomic<bool>> activeCancel;       // set while a request is running
+        bool                              activeDuringPlay = false;
+        bool                              activeDropped = false; // CancelAll hit the running request
 
         std::mutex                        completedMutex;
         std::deque<CompletedRequest>      completed;
@@ -110,6 +115,8 @@ namespace
                     pending = std::move(sState->queue.front());
                     sState->queue.pop_front();
                     sState->activeCancel = pending.cancelFlag;
+                    sState->activeDuringPlay = pending.duringPlay;
+                    sState->activeDropped = false;
                     gotOne = true;
                 }
             }
@@ -152,18 +159,25 @@ namespace
                 response.SetProgress(nullptr);
             }
 
+            // Leave the running slot before queueing the result, so CancelAll
+            // sees the request in exactly one place.
+            bool dropped = false;
             {
-                std::lock_guard<std::mutex> lock(sState->completedMutex);
-                CompletedRequest done;
-                done.id       = pending.id;
-                done.callback = std::move(pending.callback);
-                done.response = std::move(response);
-                sState->completed.emplace_back(std::move(done));
+                std::lock_guard<std::mutex> lock(sState->queueMutex);
+                dropped = sState->activeDropped;
+                sState->activeCancel.reset();
+                sState->activeDropped = false;
             }
 
             {
-                std::lock_guard<std::mutex> lock(sState->queueMutex);
-                sState->activeCancel.reset();
+                std::lock_guard<std::mutex> lock(sState->completedMutex);
+                CompletedRequest done;
+                done.id         = pending.id;
+                done.callback   = std::move(pending.callback);
+                done.response   = std::move(response);
+                done.duringPlay = pending.duringPlay;
+                done.dropped    = dropped;
+                sState->completed.emplace_back(std::move(done));
             }
         }
     }
@@ -262,13 +276,74 @@ namespace Http
             drained.swap(sState->completed);
         }
 
+        // A dropped request still ends here so its callback is destroyed on the
+        // main thread (a Lua callback releases its registry ref).
         for (auto& done : drained)
         {
-            if (done.callback)
+            if (done.callback && !done.dropped)
             {
                 done.callback(done.response);
             }
         }
+    }
+
+    void CancelAll(bool playSessionOnly)
+    {
+        if (sState == nullptr)
+        {
+            return;
+        }
+
+        std::deque<PendingRequest> removed;
+        {
+            std::lock_guard<std::mutex> lock(sState->queueMutex);
+            for (auto it = sState->queue.begin(); it != sState->queue.end();)
+            {
+                if (!playSessionOnly || it->duringPlay)
+                {
+                    if (it->cancelFlag != nullptr)
+                    {
+                        it->cancelFlag->store(true, std::memory_order_release);
+                    }
+                    removed.emplace_back(std::move(*it));
+                    it = sState->queue.erase(it);
+                }
+                else
+                {
+                    ++it;
+                }
+            }
+
+            if (sState->activeCancel != nullptr && (!playSessionOnly || sState->activeDuringPlay))
+            {
+                sState->activeCancel->store(true, std::memory_order_release);
+                sState->activeDropped = true;
+            }
+        }
+
+        std::deque<CompletedRequest> finished;
+        {
+            std::lock_guard<std::mutex> lock(sState->completedMutex);
+            for (auto it = sState->completed.begin(); it != sState->completed.end();)
+            {
+                if (!playSessionOnly || it->duringPlay)
+                {
+                    finished.emplace_back(std::move(*it));
+                    it = sState->completed.erase(it);
+                }
+                else
+                {
+                    ++it;
+                }
+            }
+        }
+
+        if (!removed.empty() || !finished.empty())
+        {
+            LogDebug("Http: cancelled %d queued and %d finished request(s)", (int)removed.size(), (int)finished.size());
+        }
+        // removed and finished go out of scope here, on the main thread, taking
+        // their callbacks with them.
     }
 
     bool IsAvailable()
@@ -307,6 +382,9 @@ namespace Http
         p.callback   = std::move(cb);
         p.cancelFlag = flag;
         p.progress   = std::make_shared<HttpProgress>();
+#if EDITOR
+        p.duringPlay = IsPlayingInEditor();
+#endif
         std::shared_ptr<HttpProgress> progress = p.progress;
 
         {
@@ -389,6 +467,7 @@ namespace Http
     void  Initialize() {}
     void  Shutdown()   {}
     void  Tick()       {}
+    void  CancelAll(bool) {}
 
     bool  IsAvailable() { return false; }
     const char* GetMissingDependencyMessage()

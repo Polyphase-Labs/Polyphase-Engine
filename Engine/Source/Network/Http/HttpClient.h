@@ -47,6 +47,12 @@ namespace Http
     POLYPHASE_API HttpHandle Download(const std::string& url, const std::string& path, HttpResponseCallback cb);
     POLYPHASE_API std::string ResolveDownloadPath(const std::string& path);
 
+    // Cancels requests that are queued or running and throws their callbacks away
+    // unrun, so nothing calls back into objects that are being torn down. With
+    // playSessionOnly, only requests sent while playing in the editor are touched;
+    // the editor calls it that way when play stops. Main thread only.
+    POLYPHASE_API void CancelAll(bool playSessionOnly = false);
+
     // Convenience POST with a string body (utf-8, content-type unchanged).
     POLYPHASE_API HttpHandle PostString(const std::string& url, const std::string& body, HttpResponseCallback cb);
 

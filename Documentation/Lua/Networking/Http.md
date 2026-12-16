@@ -377,6 +377,7 @@ end
 
 - **Large downloads.** The whole response and the decoded texture or sound live in memory. Serve thumbnails at the size you draw them, and keep long music out of `GetSoundWave()`.
 
+- **Requests when play stops in the editor.** Stopping play cancels every request the game sent that is still queued or downloading. Their callbacks never run and a half-finished download is deleted. A packaged game has no such moment: there, cancel what you no longer want yourself, as in [Cancel on scene change](#cancel-on-scene-change).
 - **Holding a texture or sound only in a local.** The asset is freed once nothing refers to it. Setting it on a widget or playing it keeps it alive; a value you plan to use later must be stored in a field such as `self.cover`.
 - **Expecting a streamed sound to behave like a loaded one.** A sound from `GetSoundStream()` ignores pitch and start time, is 2D only, and only a few play at once. `GetWaveDataSize()` is `0` for it because nothing is held in memory.
 - **Long downloads timing out.** The default timeout is 10 seconds. On Linux it covers the whole transfer, so give a large `Http.Request(...):SaveTo(path)` a longer `:Timeout(ms)`.
