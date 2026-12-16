@@ -17,7 +17,10 @@
 #include "Git/GitRepository.h"
 #include "Git/Dialogs/GitRemoteEditDialog.h"
 
+#include "EditorImgui.h"
+
 #include "imgui.h"
+#include "imgui_internal.h"
 
 #include <fstream>
 #include <sstream>
@@ -97,6 +100,42 @@ void ProjectSelectWindow::OpenIfNoProject()
 
 void ProjectSelectWindow::Draw()
 {
+    // With no project there is nothing to edit, so the editor behind is covered
+    // and this window can't be dismissed. It steps aside only while a project
+    // is being opened, and returns if that fails.
+    const bool noProject = GetEngineState()->mProjectPath.empty();
+    if (noProject)
+    {
+        ImGuiIO& blockIo = ImGui::GetIO();
+        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(blockIo.DisplaySize, ImGuiCond_Always);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.65f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+        const bool backdropShown = ImGui::Begin("##NoProjectBackdrop", nullptr,
+            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+            ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoFocusOnAppearing);
+        if (backdropShown && ImGui::IsWindowAppearing())
+        {
+            ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+        }
+        ImGui::End();
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+
+        if (!mIsOpen)
+        {
+            mClosedWithoutProject = EditorProgress::IsActive() ? 0.0f : mClosedWithoutProject + blockIo.DeltaTime;
+            if (mClosedWithoutProject > 0.75f)
+            {
+                Open();
+            }
+        }
+    }
+    if (mIsOpen)
+    {
+        mClosedWithoutProject = 0.0f;
+    }
+
     if (!mIsOpen)
     {
         return;
@@ -126,7 +165,13 @@ void ProjectSelectWindow::Draw()
 
     ImGuiWindowFlags windowFlags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse;
 
-    if (ImGui::Begin("Polyphase - Project Select", &mIsOpen, windowFlags))
+    const bool pickerShown = ImGui::Begin("Polyphase - Project Select", noProject ? nullptr : &mIsOpen, windowFlags);
+    if (noProject && ImGui::IsWindowAppearing())
+    {
+        ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+        ImGui::SetWindowFocus();
+    }
+    if (pickerShown)
     {
         // Tab bar
         if (ImGui::BeginTabBar("ProjectSelectTabs"))

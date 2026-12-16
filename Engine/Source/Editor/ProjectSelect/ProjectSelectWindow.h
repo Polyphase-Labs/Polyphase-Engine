@@ -43,6 +43,9 @@ private:
     void OnAddTemplateFromGitHub();
 
     bool mIsOpen = false;
+    // Seconds the window has been closed with no project open. It comes back
+    // after a moment unless a project is loading: nothing works without one.
+    float mClosedWithoutProject = 0.0f;
     int mSelectedTab = 0;
 
     // Add Template popup state

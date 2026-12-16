@@ -4,6 +4,7 @@
 #include "EditorImgui.h"
 
 #include "EditorState.h"
+#include "Engine.h"
 #include "Input/Input.h"
 #include "Input/InputTypes.h"
 #include "Stream.h"
@@ -64,6 +65,8 @@ bool EditorHotkeyMap::AreEditorHotkeysActive()
 {
     EditorState* es = GetEditorState();
     if (es == nullptr) return true;
+    // Nothing to act on until a project is open; the project picker is in front.
+    if (GetEngineState()->mProjectPath.empty()) return false;
     if (!es->mPlayInEditor) return true;
     if (es->mEjected) return true;
     if (!es->mGamePreviewCaptured) return true;
