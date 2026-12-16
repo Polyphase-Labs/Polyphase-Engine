@@ -749,6 +749,72 @@ std::vector<std::string>& GetUnresolvedSubSceneOverrides()
     static std::vector<std::string> sUnresolved;
     return sUnresolved;
 }
+
+// "<instance>\t<path under it of the node to look at>\t<what went wrong, for a person>"
+static std::string DescribeLostSubSceneOverride(Node* sceneRoot, const std::string& path)
+{
+    Scene* scene = sceneRoot->GetScene();
+    const std::string sceneName = scene != nullptr ? scene->GetName() : std::string("the linked scene");
+
+    Node* parent = sceneRoot;
+    std::string missing;
+    std::string lookAt;
+    size_t start = 0;
+    while (start <= path.size())
+    {
+        size_t end = path.find('/', start);
+        if (end == std::string::npos)
+            end = path.size();
+        const std::string token = path.substr(start, end - start);
+        start = end + 1;
+        if (token.empty())
+            continue;
+
+        Node* child = parent->FindChild(token, false);
+        if (child == nullptr)
+        {
+            missing = token;
+            break;
+        }
+        parent = child;
+        lookAt += (lookAt.empty() ? "" : "/") + token;
+    }
+
+    std::string text = sceneRoot->GetName() + ": changes saved for \"" + path + "\" are not applied. ";
+    if (missing.empty())
+    {
+        text += "That node is no longer in " + sceneName + ".";
+    }
+    else
+    {
+        text += sceneName + " has no \"" + missing + "\"";
+        if (parent != sceneRoot)
+            text += " under \"" + parent->GetName() + "\"";
+
+        std::string renamed;
+        int32_t matches = 0;
+        for (uint32_t i = 0; i < parent->GetNumChildren(); ++i)
+        {
+            const std::string& name = parent->GetChild((int32_t)i)->GetName();
+            const size_t common = name.size() < missing.size() ? name.size() : missing.size();
+            if (common >= 3 && name.compare(0, common, missing, 0, common) == 0)
+            {
+                renamed = name;
+                ++matches;
+            }
+        }
+
+        if (matches == 1)
+            lookAt += (lookAt.empty() ? "" : "/") + renamed;
+
+        if (matches == 1)
+            text += ". It looks renamed to \"" + renamed + "\": name it \"" + missing + "\" again in " + sceneName + " to get them back.";
+        else
+            text += ": it was renamed or deleted there.";
+    }
+    text += " Saving this scene discards them.";
+    return sceneRoot->GetName() + "\t" + lookAt + "\t" + text;
+}
 #endif
 
 // Pure structural walk from sceneRoot down to target, building a "/"-joined
@@ -915,13 +981,17 @@ void ApplySubSceneOverride(Node* sceneRoot, const SubSceneOverride& over)
 
     if (dst == nullptr)
     {
-        LogWarning("Sub-scene override for '%s' in '%s' has no target: the node no longer exists in the linked scene",
-                   over.mPath.c_str(), sceneRoot->GetName().c_str());
 #if EDITOR
         std::vector<std::string>& unresolved = GetUnresolvedSubSceneOverrides();
-        const std::string entry = sceneRoot->GetName() + " : " + over.mPath;
+        const std::string entry = DescribeLostSubSceneOverride(sceneRoot, over.mPath);
         if (unresolved.size() < 256 && std::find(unresolved.begin(), unresolved.end(), entry) == unresolved.end())
+        {
             unresolved.push_back(entry);
+            LogWarning("%s", entry.c_str() + entry.rfind('\t') + 1);
+        }
+#else
+        LogWarning("Sub-scene override for '%s' in '%s' has no target: the node no longer exists in the linked scene",
+                   over.mPath.c_str(), sceneRoot->GetName().c_str());
 #endif
         return;
     }

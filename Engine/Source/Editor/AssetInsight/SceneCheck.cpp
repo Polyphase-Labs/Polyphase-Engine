@@ -1,6 +1,7 @@
 #if EDITOR
 
 #include "SceneCheck.h"
+#include "NodePath.h"
 #include "AssetDatabase.h"
 
 #include "EditorExtras.h"
@@ -228,7 +229,22 @@ void SceneCheck::Refresh()
 
     for (const std::string& lost : GetUnresolvedSubSceneOverrides())
     {
-        addIssue(true, nullptr, "Override on " + lost + " has no node to go to. The linked scene no longer has it, and saving drops the override");
+        const size_t tab = lost.find('\t');
+        const size_t tab2 = tab != std::string::npos ? lost.find('\t', tab + 1) : std::string::npos;
+        if (tab2 == std::string::npos)
+        {
+            addIssue(true, nullptr, lost);
+            continue;
+        }
+
+        Node* target = root->FindChild(lost.substr(0, tab), true);
+        const std::string lookAt = lost.substr(tab + 1, tab2 - tab - 1);
+        if (target != nullptr && !lookAt.empty())
+        {
+            if (Node* inner = ResolveNodePath(target, lookAt))
+                target = inner;
+        }
+        addIssue(true, target, lost.substr(tab2 + 1));
     }
 
     if (!hasCamera)
@@ -332,7 +348,18 @@ void SceneCheck::DrawContent()
         const Issue& issue = mIssues[i];
         ImGui::PushID(i);
         ImGui::PushStyleColor(ImGuiCol_Text, issue.mError ? ImVec4(1.0f, 0.5f, 0.5f, 1.0f) : ImVec4(1.0f, 0.9f, 0.5f, 1.0f));
-        if (ImGui::Selectable(issue.mText.c_str()))
+        const float wrapWidth = ImGui::GetContentRegionAvail().x;
+        const ImVec2 textSize = ImGui::CalcTextSize(issue.mText.c_str(), nullptr, false, wrapWidth);
+        const ImVec2 rowPos = ImGui::GetCursorPos();
+        const bool clicked = ImGui::Selectable("##issue", false, 0, ImVec2(0.0f, textSize.y));
+        const bool hovered = ImGui::IsItemHovered();
+        const ImVec2 nextPos = ImGui::GetCursorPos();
+        ImGui::SetCursorPos(rowPos);
+        ImGui::PushTextWrapPos(rowPos.x + wrapWidth);
+        ImGui::TextUnformatted(issue.mText.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::SetCursorPos(nextPos);
+        if (clicked)
         {
             Node* node = issue.mNode.Get();
             if (node != nullptr && node->GetWorld() != nullptr)
@@ -342,6 +369,8 @@ void SceneCheck::DrawContent()
             }
         }
         ImGui::PopStyleColor();
+        if (hovered && issue.mNode.Get() != nullptr)
+            ImGui::SetTooltip("Click to select \"%s\"", issue.mNode.Get()->GetName().c_str());
         ImGui::PopID();
     }
     ImGui::EndChild();
