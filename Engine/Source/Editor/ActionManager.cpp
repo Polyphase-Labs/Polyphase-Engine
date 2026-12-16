@@ -619,6 +619,7 @@ static std::vector<MaterialLite*> ImportSceneMaterials(
 }
 
 static std::string DescribeStaleRuntime(const std::string& runtimePath);
+static bool PadDolSections(const std::string& path);
 
 void ActionManager::Create()
 {
@@ -2429,6 +2430,88 @@ void ActionManager::BuildData(Platform platform, bool embedded)
 bool ActionManager::IsBuildRunning() const
 {
     return mBuildPending || mBuildState.mRunning.load() || (mShowBuildModal && !mBuildState.mComplete.load());
+}
+
+// Recent Dolphin builds refuse to boot a .dol whose section sizes are not multiples
+// of 32 bytes ("Failed to init core"), and devkitPro's elf2dol does not round them.
+// Rewrites the file with every section zero padded to 32 bytes. The linker script
+// starts each section on a 32 byte boundary, so the padding lands in the gap before
+// the next section; a section that would run into its neighbour is left alone.
+// Returns true when the file was changed.
+static bool PadDolSections(const std::string& path)
+{
+    static const uint32_t kNumSections = 18;   // 7 text + 11 data
+    static const uint32_t kHeaderSize = 0x100;
+
+    std::vector<uint8_t> src;
+    {
+        std::ifstream in(path, std::ios::binary);
+        if (!in)
+            return false;
+        src.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    if (src.size() < kHeaderSize)
+        return false;
+
+    auto readBE = [&](size_t at) -> uint32_t
+    {
+        return (uint32_t(src[at]) << 24) | (uint32_t(src[at + 1]) << 16) | (uint32_t(src[at + 2]) << 8) | uint32_t(src[at + 3]);
+    };
+
+    uint32_t offsets[kNumSections];
+    uint32_t addresses[kNumSections];
+    uint32_t sizes[kNumSections];
+    for (uint32_t i = 0; i < kNumSections; ++i)
+    {
+        offsets[i] = readBE(0x00 + i * 4);
+        addresses[i] = readBE(0x48 + i * 4);
+        sizes[i] = readBE(0x90 + i * 4);
+        if (sizes[i] != 0 && (uint64_t)offsets[i] + sizes[i] > src.size())
+            return false;   // not a well formed .dol: leave it for the emulator to report
+    }
+
+    std::vector<uint8_t> dst(src.begin(), src.begin() + kHeaderSize);
+    bool changed = false;
+    for (uint32_t i = 0; i < kNumSections; ++i)
+    {
+        if (sizes[i] == 0)
+            continue;
+
+        uint32_t padded = (sizes[i] + 31u) & ~31u;
+        for (uint32_t other = 0; other < kNumSections; ++other)
+        {
+            const bool startsInsidePadding = other != i && sizes[other] != 0 &&
+                addresses[other] >= addresses[i] + sizes[i] && addresses[other] < addresses[i] + padded;
+            if (startsInsidePadding)
+            {
+                padded = sizes[i];
+                break;
+            }
+        }
+
+        const uint32_t newOffset = (uint32_t)dst.size();
+        dst.insert(dst.end(), src.begin() + offsets[i], src.begin() + offsets[i] + sizes[i]);
+        dst.resize(dst.size() + (padded - sizes[i]), 0);
+
+        changed = changed || padded != sizes[i] || newOffset != offsets[i];
+        const uint32_t header[2][2] = { { 0x00 + i * 4, newOffset }, { 0x90 + i * 4, padded } };
+        for (const auto& field : header)
+        {
+            dst[field[0]] = uint8_t(field[1] >> 24);
+            dst[field[0] + 1] = uint8_t(field[1] >> 16);
+            dst[field[0] + 2] = uint8_t(field[1] >> 8);
+            dst[field[0] + 3] = uint8_t(field[1]);
+        }
+    }
+
+    if (!changed)
+        return false;
+
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out)
+        return false;
+    out.write((const char*)dst.data(), (std::streamsize)dst.size());
+    return out.good();
 }
 
 // Packaging copies a prebuilt engine runtime into the game. When that runtime is
@@ -5095,6 +5178,12 @@ void ActionManager::FinalizeLocalBuild()
             EditorUIHookManager::Get()->GetBuildTargets().Find(mBuildState.mTargetId.c_str()) :
             nullptr;
         isAddonTarget = (t != nullptr && !t->mIsBuiltIn);
+    }
+
+    if ((platform == Platform::GameCube || platform == Platform::Wii) && extension == ".dol" &&
+        PadDolSections(exeSrc))
+    {
+        AppendBuildOutput("Padded the .dol sections to 32 bytes (needed by current Dolphin builds).\n");
     }
 
     // Copy the executable into the Packaged folder
