@@ -138,9 +138,14 @@ namespace
                 return;
             }
 
+            // No valid status line means nothing answered (refused, unreachable, timed
+            // out). The service reports that as 0 or as 0xFFFFFFFF, not as a failure.
+            if (status < 100 || status > 999)
+            {
+                status = 0;
+            }
             outResponse.SetStatus((int)status);
 
-            // No status line means nothing answered (refused, unreachable, timed out).
             if (status == 0)
             {
                 httpcCloseContext(&ctx);
