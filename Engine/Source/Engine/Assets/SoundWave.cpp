@@ -428,20 +428,31 @@ bool SoundWave::ParseWav(const uint8_t* data, size_t size, const char* debugName
         return false;
     }
 
-    const uint16_t audioFormat = *((const uint16_t*)(data + 20));
+    // WAV is little endian whatever the host is. Reading the fields through a cast
+    // gives byte-swapped values on the big endian consoles (format 1 reads as 256).
+    auto readLE16 = [data](size_t at) -> uint16_t
+    {
+        return uint16_t(uint16_t(data[at]) | (uint16_t(data[at + 1]) << 8));
+    };
+    auto readLE32 = [data](size_t at) -> uint32_t
+    {
+        return uint32_t(data[at]) | (uint32_t(data[at + 1]) << 8) | (uint32_t(data[at + 2]) << 16) | (uint32_t(data[at + 3]) << 24);
+    };
+
+    const uint16_t audioFormat = readLE16(20);
     if (audioFormat != 1)
     {
         LogError("SoundWave::%s: unsupported WAV audio format %u (expected PCM=1)", debugName, (unsigned)audioFormat);
         return false;
     }
 
-    out.mNumChannels   = *((const uint16_t*)(data + 22));
-    out.mSampleRate    = *((const uint32_t*)(data + 24));
-    out.mByteRate      = *((const uint32_t*)(data + 28));
-    out.mBlockAlign    = *((const uint16_t*)(data + 32));
-    out.mBitsPerSample = *((const uint16_t*)(data + 34));
+    out.mNumChannels   = readLE16(22);
+    out.mSampleRate    = readLE32(24);
+    out.mByteRate      = readLE32(28);
+    out.mBlockAlign    = readLE16(32);
+    out.mBitsPerSample = readLE16(34);
 
-    const uint32_t fmtSize = *((const uint32_t*)(data + 16));
+    const uint32_t fmtSize = readLE32(16);
     size_t offset = 20 + fmtSize;
     if (fmtSize & 1) ++offset;
 
@@ -450,7 +461,7 @@ bool SoundWave::ParseWav(const uint8_t* data, size_t size, const char* debugName
     while (offset + 8 <= size)
     {
         const char* id = (const char*)(data + offset);
-        const uint32_t chunkSize = *((const uint32_t*)(data + offset + 4));
+        const uint32_t chunkSize = readLE32(offset + 4);
         if (memcmp(id, "data", 4) == 0)
         {
             out.mPcm = data + offset + 8;

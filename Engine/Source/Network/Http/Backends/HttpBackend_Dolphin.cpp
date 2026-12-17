@@ -443,13 +443,24 @@ namespace
                             std::atomic<bool>& cancelFlag,
                             HttpResponse& outResponse) override
         {
-            ParsedUrl url = ParseUrl(req.GetUrl());
+            // One pass per hop: this backend frames HTTP itself, so following a
+            // redirect is its job too (WinHTTP and libcurl do it internally).
+            std::string currentUrl = req.GetUrl();
+            HttpVerb verb = req.GetVerb();
+            bool sendBody = true;
+
+            for (int32_t hop = 0; ; ++hop)
+            {
+            outResponse.MutableHeaders().clear();
+            outResponse.MutableBody().clear();
+
+            ParsedUrl url = ParseUrl(currentUrl);
             if (!url.valid)
             {
                 outResponse.SetError(HttpError::InvalidUrl, "URL parse failed");
                 return;
             }
-            outResponse.SetFinalUrl(req.GetUrl());
+            outResponse.SetFinalUrl(currentUrl);
 
             std::unique_ptr<ITransport> t;
             if (url.scheme == "https")
@@ -485,7 +496,7 @@ namespace
             // Build the request line + headers.
             std::string reqBuf;
             reqBuf.reserve(512);
-            reqBuf.append(HttpVerbToString(req.GetVerb()));
+            reqBuf.append(HttpVerbToString(verb));
             reqBuf.push_back(' ');
             reqBuf.append(url.pathAndQuery);
             reqBuf.append(" HTTP/1.1\r\n");
@@ -504,14 +515,14 @@ namespace
                     hasContentLength = true;
                 }
             }
-            if (!req.GetBody().empty() && !hasContentLength)
+            if (sendBody && !req.GetBody().empty() && !hasContentLength)
             {
                 char clbuf[64];
                 snprintf(clbuf, sizeof(clbuf), "Content-Length: %u\r\n", (unsigned)req.GetBody().size());
                 reqBuf.append(clbuf);
             }
             reqBuf.append("\r\n");
-            if (!req.GetBody().empty())
+            if (sendBody && !req.GetBody().empty())
             {
                 reqBuf.append(reinterpret_cast<const char*>(req.GetBody().data()), req.GetBody().size());
             }
@@ -539,6 +550,49 @@ namespace
             {
                 outResponse.SetError(HttpError::BadResponse, "Malformed HTTP response");
                 return;
+            }
+
+            const int status = outResponse.GetStatus();
+            const std::string location = outResponse.GetHeader("Location");
+            if (!HttpStatusIsRedirect(status) || location.empty() || hop >= req.GetMaxRedirects())
+            {
+                return;
+            }
+
+            // Location may be absolute, scheme-relative, host-relative or relative
+            // to the current path.
+            std::string authority = url.scheme + "://" + url.host;
+            const uint16_t defaultPort = (url.scheme == "https") ? 443 : 80;
+            if (url.port != defaultPort)
+            {
+                authority += ":" + std::to_string(url.port);
+            }
+
+            if (location.find("://") != std::string::npos)
+            {
+                currentUrl = location;
+            }
+            else if (location.compare(0, 2, "//") == 0)
+            {
+                currentUrl = url.scheme + ":" + location;
+            }
+            else if (location[0] == '/')
+            {
+                currentUrl = authority + location;
+            }
+            else
+            {
+                std::string dir = url.pathAndQuery.substr(0, url.pathAndQuery.find('?'));
+                dir = dir.substr(0, dir.rfind('/') + 1);
+                currentUrl = authority + dir + location;
+            }
+
+            // 303 always becomes a GET; 301 and 302 do for a POST, as browsers do.
+            if (status == 303 || ((status == 301 || status == 302) && verb == HttpVerb::Post))
+            {
+                verb = HttpVerb::Get;
+                sendBody = false;
+            }
             }
         }
 
