@@ -804,7 +804,16 @@ bool Texture::LoadFromMemory(const uint8_t* data, size_t size, Texture& out, uin
     out.mMipmapped    = mipmapped;
     out.mMipLevels    = mipmapped ? static_cast<int32_t>(floor(log2(std::max(out.mWidth, out.mHeight))) + 1) : 1;
 
+#if API_VULKAN
     out.Create();
+#else
+    // The console backends create a raw RGBA8 texture blank (opaque black) and take
+    // its pixels through UpdatePixels, the path video frames use. Create() also
+    // drops mPixels outside the editor, so keep them for that second step.
+    const std::vector<uint8_t> upload = out.mPixels;
+    out.Create();
+    out.UpdatePixels(upload.data(), upload.size());
+#endif
     return true;
 }
 
