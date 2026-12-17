@@ -2271,6 +2271,18 @@ void ReadEngineConfig(std::string path)
     }
 
     Stream iniStream;
+#if PLATFORM_3DS
+    // The working directory on 3DS is the root of the SD card, which every homebrew
+    // title shares. A Config.ini left there by another project names that project,
+    // and this title would then load it instead of its own. What ships inside the
+    // title (romfs) wins; a loose file is only the fallback.
+    iniStream.ReadFile(path.c_str(), true);
+
+    if (iniStream.GetSize() == 0)
+    {
+        iniStream.ReadFile(path.c_str(), false);
+    }
+#else
     // First check non-nonembedded files
     iniStream.ReadFile(path.c_str(), false);
 
@@ -2279,6 +2291,7 @@ void ReadEngineConfig(std::string path)
     {
         iniStream.ReadFile(path.c_str(), true);
     }
+#endif
 
     // Attempt to read embedded config in executable
     if (iniStream.GetSize() == 0 &&
