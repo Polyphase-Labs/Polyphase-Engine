@@ -63,6 +63,14 @@ namespace
         {
             outResponse.SetFinalUrl(req.GetUrl());
 
+            // The system HTTP service has no PATCH or OPTIONS. Sending a GET in their
+            // place would reach the server as a different request, so refuse instead.
+            if (req.GetVerb() == HttpVerb::Patch || req.GetVerb() == HttpVerb::Options)
+            {
+                outResponse.SetError(HttpError::Unavailable, "PATCH and OPTIONS are not supported by the 3DS HTTP service");
+                return;
+            }
+
             httpcContext ctx = {};
             Result rc = httpcOpenContext(&ctx, VerbToHttpc(req.GetVerb()),
                                          req.GetUrl().c_str(), 1 /* use default proxy */);
@@ -132,6 +140,14 @@ namespace
 
             outResponse.SetStatus((int)status);
 
+            // No status line means nothing answered (refused, unreachable, timed out).
+            if (status == 0)
+            {
+                httpcCloseContext(&ctx);
+                outResponse.SetError(HttpError::Network, "No response from the server");
+                return;
+            }
+
             // Response body — chunked read. libctru's httpcReceiveData returns
             // the full body in one call; the chunked variant
             // (httpcReceiveDataTimeout) is preferred when we want to honour a
@@ -152,15 +168,14 @@ namespace
                     break;
                 }
 
-                u32 dlSize = 0;
-                u32 totalSize = 0;
-                httpcGetDownloadSizeState(&ctx, &dlSize, &totalSize);
-
-                rc = httpcReceiveData(&ctx, buf.data(), chunk);
+                // httpcDownloadData receives one piece and reports how many bytes it
+                // held. Asking for the cumulative size before the receive, as this
+                // loop used to, is always one piece behind: the last piece was never
+                // copied, so any body that fits in one piece came back empty.
+                u32 written = 0;
+                rc = httpcDownloadData(&ctx, buf.data(), chunk, &written);
                 if (rc == 0 || rc == HTTPC_RESULTCODE_DOWNLOADPENDING)
                 {
-                    // dlSize is cumulative; last chunk size = dlSize - prior.
-                    const u32 written = (u32)(dlSize - outBody.size());
                     if (written > 0)
                     {
                         if (maxBytes > 0 && (int64_t)outBody.size() + (int64_t)written > maxBytes)
@@ -204,9 +219,52 @@ namespace
             }
 
             httpcCloseContext(&ctx);
+
+            // httpc does not follow redirects, so do it here.
+            const std::string location = outResponse.GetHeader("Location");
+            if (HttpStatusIsRedirect((int)status) && !location.empty() && outResponse.GetError() == HttpError::None &&
+                mRedirectDepth < req.GetMaxRedirects())
+            {
+                std::string nextUrl = location;
+                if (location.find("://") == std::string::npos)
+                {
+                    // Relative: keep the scheme and host of the URL that redirected.
+                    const std::string& from = req.GetUrl();
+                    const size_t hostStart = from.find("://");
+                    const size_t pathStart = (hostStart == std::string::npos) ? std::string::npos : from.find('/', hostStart + 3);
+                    const std::string authority = (pathStart == std::string::npos) ? from : from.substr(0, pathStart);
+                    if (location[0] == '/')
+                    {
+                        nextUrl = authority + location;
+                    }
+                    else
+                    {
+                        std::string dir = (pathStart == std::string::npos) ? std::string("/") : from.substr(pathStart);
+                        dir = dir.substr(0, dir.find('?'));
+                        dir = dir.substr(0, dir.rfind('/') + 1);
+                        nextUrl = authority + dir + location;
+                    }
+                }
+
+                HttpRequest next = req;
+                next.Url(nextUrl);
+                // 303 always becomes a GET; 301 and 302 do for a POST, as browsers do.
+                if (status == 303 || ((status == 301 || status == 302) && req.GetVerb() == HttpVerb::Post))
+                {
+                    next.Verb(HttpVerb::Get);
+                    next.Body(std::vector<uint8_t>());
+                }
+
+                outResponse.MutableHeaders().clear();
+                outResponse.MutableBody().clear();
+                ++mRedirectDepth;
+                PerformRequest(next, cancelFlag, outResponse);
+                --mRedirectDepth;
+            }
         }
 
     private:
+        int32_t mRedirectDepth = 0;
         bool mInitialized = false;
     };
 }
