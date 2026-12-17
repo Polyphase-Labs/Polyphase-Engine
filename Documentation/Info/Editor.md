@@ -14,7 +14,7 @@ These global hotkeys can be activated no matter where the mouse cursor is locate
 - `Ctrl + P` Open project
 - `Ctrl + Shift + P` Create new project
 - `Ctrl + S` Save currently opened scene
-- `Ctrl + Shift + S` Save all assets
+- `Ctrl + Shift + S` Save All: every asset, scene and script with unsaved changes. See [Saving and Recovery](SavingAndRecovery.md)
 - `Shift + S` Save selected asset
 - `Ctrl + O` Open scene
 - `Ctrl + I` Import asset
@@ -175,3 +175,32 @@ When building in headless mode, the following steps are performed:
 ## Docker Integration
 
 Headless mode is designed to work with Docker for reproducible builds. See [Docker.md](Docker.md) for information on using the Docker build system.
+
+## Play controls
+
+While the game is playing in the editor, the right end of the menu bar shows:
+
+- **Pause / Resume** (`Alt + P`)
+- **Step** one frame at a time while paused (`F10`)
+- **Eject / Possess**: leave the game running and fly the editor camera around it, then go back (`F8`)
+- **Speed**: 0.1x to 4x. It returns to 1x when play stops
+- **Stop** (`Escape` by default; change it under Edit > Editor Hotkeys > PIE > Stop Play in Editor)
+
+The Game Preview panel has a **Safe Area** toggle that draws the TV-safe guides over the picture: the outer box (90%) for action and the inner box (80%) for text and HUD. Its size list includes Wii 16:9 (854x480) and PSP (480x272).
+
+## Debug Log
+
+- **Double-click** a message that names a script and line (`Foo.lua:12`) to open that line in the Script Editor. Right-click offers the same.
+- A message logged many times in a row takes one row with a count, `(x240)`. **Collapse** shows each distinct message once wherever the repeats are.
+- The numbers beside the warning and error filters are running counts.
+- **Clear on Play** empties the log each time play starts.
+- The save button writes the whole log to `<Project>/Intermediate/Logs/`.
+- With a search open, **Only matches** hides the rows that do not contain the search text.
+- When an error is logged while the Debug Log is behind another tab, a count appears on the menu bar and a short notice pops up in the corner. Click either to show the log. Turn the notice off with Preferences > General > Pop Up Errors.
+
+Lua errors include a stack traceback, so the log shows the chain of calls that led to the error and not only the line that failed.
+
+## Script Editor
+
+- `Ctrl + F` opens Find and Replace. `Enter` or `F3` goes to the next match, `Shift + F3` to the previous one.
+- The **Open Files** list switches between the files that are open; a star marks one with unsaved edits.

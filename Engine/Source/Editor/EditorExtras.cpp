@@ -10,6 +10,7 @@
 #include "AssetInsight/AssetDatabase.h"
 #include "AssetInsight/ReferencesPanel.h"
 #include "ActionManager.h"
+#include "DebugLog/DebugLogWindow.h"
 #include "SceneTools/Autosave.h"
 #include "AssetInsight/StorageView.h"
 #include "AssetInsight/SceneCheck.h"
@@ -343,6 +344,7 @@ void DrawWindows()
     SceneTools::DrawWindows();
     Autosave::Update();
     Autosave::DrawWindows();
+    GetDebugLogWindow()->DrawToast();
     NodeMarks::Get()->DrawWindows();
     NodePresets::DrawWindows();
     GetCommandPalette()->Draw();

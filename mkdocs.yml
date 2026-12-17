@@ -27,6 +27,7 @@ nav:
       - Transform Snapping & Precision: Info/TransformSnapping.md
       - Text & Interface Scale: Info/InterfaceScaling.md
       - Workflow Tools: Info/WorkflowTools.md
+      - Saving and Recovery: Info/SavingAndRecovery.md
       - Linked Scenes: Info/LinkedScenes.md
       - Scripting: Info/Scripting.md
       - Templates: Info/Templates.md

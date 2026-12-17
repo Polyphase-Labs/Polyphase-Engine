@@ -265,11 +265,10 @@ void AddonsWindow::Draw()
     {
         ImGuiIO& io = ImGui::GetIO();
         ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f),
-                                ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-        ImGui::SetNextWindowSize(ImVec2(600, 400));
+                                ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+        ImGui::SetNextWindowSize(ImVec2(820, 520), ImGuiCond_Appearing);
 
-        if (ImGui::Begin("Build Log", &mShowBuildLog,
-                         ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove))
+        if (ImGui::Begin("Build Log", &mShowBuildLog))
         {
             NativeAddonManager* nam = NativeAddonManager::Get();
             const NativeAddonState* state = nam ? nam->GetState(mBuildLogAddonId) : nullptr;
@@ -291,9 +290,15 @@ void AddonsWindow::Draw()
                 ImGui::Spacing();
 
                 // Scrollable log content
-                ImGui::BeginChild("LogContent", ImVec2(0, -30), true);
-                ImGui::TextWrapped("%s", state->mBuildLog.c_str());
-                ImGui::EndChild();
+                // A read-only text box rather than a label, so part of the log can be selected and copied.
+                ImGui::InputTextMultiline("##AddonBuildLog", const_cast<char*>(state->mBuildLog.c_str()), state->mBuildLog.size() + 1,
+                    ImVec2(-1.0f, -ImGui::GetFrameHeightWithSpacing() - 4.0f), ImGuiInputTextFlags_ReadOnly);
+
+                if (ImGui::Button("Copy All"))
+                {
+                    ImGui::SetClipboardText(state->mBuildLog.c_str());
+                }
+                ImGui::SameLine();
             }
             else
             {
@@ -680,8 +685,17 @@ void AddonsWindow::DrawAddonTable_Installed(const std::vector<InstalledAddon>& i
         {
             if (!nativeState->mMissingDependencies.empty())
             {
-                const std::string& dep = nativeState->mMissingDependencies.front();
-                ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), "Missing dependency: %s", dep.c_str());
+                // Every one of them: fixing the first only to be told about the next is slow.
+                std::string deps;
+                for (const std::string& missingDep : nativeState->mMissingDependencies)
+                {
+                    if (!deps.empty()) deps += ", ";
+                    deps += missingDep;
+                }
+                ImGui::PushTextWrapPos(0.0f);
+                ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), "Missing %s: %s",
+                    nativeState->mMissingDependencies.size() == 1 ? "dependency" : "dependencies", deps.c_str());
+                ImGui::PopTextWrapPos();
                 if (ImGui::IsItemHovered())
                 {
                     ImGui::SetTooltip("%s", nativeState->mBuildError.c_str());
@@ -689,7 +703,10 @@ void AddonsWindow::DrawAddonTable_Installed(const std::vector<InstalledAddon>& i
                 ImGui::SameLine();
                 if (ImGui::SmallButton("Install"))
                 {
-                    InstallAddonById(dep);
+                    // Copied first: installing changes the list being walked.
+                    const std::vector<std::string> toInstall = nativeState->mMissingDependencies;
+                    for (const std::string& missingDep : toInstall)
+                        InstallAddonById(missingDep);
                 }
             }
             else if (nativeState->mBuildInProgress)
@@ -1437,8 +1454,17 @@ void AddonsWindow::DrawInstalledAddons()
                 ImGui::SameLine();
                 if (!nativeState->mMissingDependencies.empty())
                 {
-                    const std::string& dep = nativeState->mMissingDependencies.front();
-                    ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), "Missing dependency: %s", dep.c_str());
+                    // Every one of them: fixing the first only to be told about the next is slow.
+                    std::string deps;
+                    for (const std::string& missingDep : nativeState->mMissingDependencies)
+                    {
+                        if (!deps.empty()) deps += ", ";
+                        deps += missingDep;
+                    }
+                    ImGui::PushTextWrapPos(0.0f);
+                    ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), "Missing %s: %s",
+                        nativeState->mMissingDependencies.size() == 1 ? "dependency" : "dependencies", deps.c_str());
+                    ImGui::PopTextWrapPos();
                     if (ImGui::IsItemHovered())
                     {
                         ImGui::SetTooltip("%s", nativeState->mBuildError.c_str());
@@ -1446,7 +1472,10 @@ void AddonsWindow::DrawInstalledAddons()
                     ImGui::SameLine();
                     if (ImGui::SmallButton("Install"))
                     {
-                        InstallAddonById(dep);
+                        // Copied first: installing changes the list being walked.
+                    const std::vector<std::string> toInstall = nativeState->mMissingDependencies;
+                    for (const std::string& missingDep : toInstall)
+                        InstallAddonById(missingDep);
                     }
                 }
                 else if (nativeState->mBuildInProgress)

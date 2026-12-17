@@ -46,6 +46,9 @@ public:
     // With a search typed in, show only the rows that match it.
     bool mSearchFilters = false;
     bool mClearOnPlay = false;
+    // A short pop-up in the corner when an error is logged while the panel is out of sight.
+    bool mErrorToasts = true;
+    void DrawToast();
 
     // Errors logged since the panel was last on screen. Drives the menu bar badge.
     uint32_t GetUnseenErrorCount() const { return mUnseenErrors; }
@@ -73,6 +76,9 @@ private:
     int mLastClickedRow = -1;
 
     uint32_t mUnseenErrors = 0;
+    uint32_t mLastDrawnFrame = 0;
+    std::string mToastText;
+    double mToastUntil = 0.0;
     uint32_t mErrorCount = 0;
     uint32_t mWarningCount = 0;
 

@@ -12,6 +12,7 @@
 #include "Preferences/Appearance/Theme/CssThemeParser.h"
 
 #include "ScriptEditor/ScriptEditorWindow.h"
+#include "imgui_dock.h"
 #include "System/System.h"
 #include "Stream.h"
 #include "Utilities.h"
@@ -89,6 +90,15 @@ void DebugLogWindow::DrainPendingEntries()
         {
             ++mErrorCount;
             ++mUnseenErrors;
+
+            // Only when the panel has not been drawn lately: on screen, the row itself is the notice.
+            if (mErrorToasts && GetEngineState()->mFrameNumber > mLastDrawnFrame + 2)
+            {
+                mToastText = incoming.mMessage.substr(0, incoming.mMessage.find('\n', 12));
+                if (mToastText.size() > 140)
+                    mToastText = mToastText.substr(0, 140) + "...";
+                mToastUntil = ImGui::GetTime() + 6.0;
+            }
         }
         else if (incoming.mSeverity == LogSeverity::Warning)
         {
@@ -135,6 +145,39 @@ void DebugLogWindow::Clear()
     mErrorCount = 0;
     mWarningCount = 0;
     mUnseenErrors = 0;
+}
+
+void DebugLogWindow::DrawToast()
+{
+    if (mToastUntil <= ImGui::GetTime() || mToastText.empty())
+        return;
+
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 16.0f, viewport->WorkPos.y + viewport->WorkSize.y - 16.0f),
+        ImGuiCond_Always, ImVec2(1.0f, 1.0f));
+    ImGui::SetNextWindowBgAlpha(0.95f);
+
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+        ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove;
+
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0f, 0.45f, 0.45f, 0.9f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    if (ImGui::Begin("##ErrorToast", nullptr, flags))
+    {
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 420.0f);
+        ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.5f, 1.0f), ICON_DASHICONS_NO_ALT "  %s", mToastText.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::TextDisabled("Click to open the Debug Log");
+
+        if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        {
+            ImGui::SetDockActive("EditorDock", ICON_STREAMLINE_LOG_SOLID "  Debug Log");
+            mToastUntil = 0.0;
+        }
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
 }
 
 void DebugLogWindow::OnPlayStarted()
@@ -472,6 +515,8 @@ void DebugLogWindow::DrawContent()
 
     // The panel is on screen, so its errors have been seen.
     mUnseenErrors = 0;
+    mLastDrawnFrame = GetEngineState()->mFrameNumber;
+    mToastUntil = 0.0;
 
     // Search bar
     if (mSearchActive)

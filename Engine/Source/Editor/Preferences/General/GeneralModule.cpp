@@ -7,6 +7,7 @@
 #include "Engine.h"
 #include "EditorState.h"
 #include "SceneTools/Autosave.h"
+#include "DebugLog/DebugLogWindow.h"
 
 #include "document.h"
 #include "imgui.h"
@@ -79,6 +80,14 @@ void GeneralModule::Render()
 
     ImGui::Spacing();
 
+    if (Polyphase::Checkbox("Pop Up Errors", &GetDebugLogWindow()->mErrorToasts))
+    {
+        changed = true;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show a short notice in the corner when an error is logged while the Debug Log is behind another tab.");
+
+    ImGui::Spacing();
+
     if (Polyphase::Checkbox("Show Debug Logs In Build", &mShowDebugLogsInBuild))
     {
         SetDebugLogsInBuildEnabled(mShowDebugLogsInBuild);
@@ -130,6 +139,7 @@ void GeneralModule::LoadSettings(const rapidjson::Document& doc)
     mRecentProjectsLimit = JsonSettings::GetInt(doc, "recentProjectsLimit", 10);
     mShowWelcomeScreen = JsonSettings::GetBool(doc, "showWelcomeScreen", true);
     Autosave::Enabled() = JsonSettings::GetBool(doc, "autosaveScenes", true);
+    GetDebugLogWindow()->mErrorToasts = JsonSettings::GetBool(doc, "errorToasts", true);
     Autosave::IntervalMinutes() = JsonSettings::GetInt(doc, "autosaveMinutes", 5);
     mShowDebugInEditor = JsonSettings::GetBool(doc, "showDebugInEditor", true);
     mShowDebugLogsInBuild = JsonSettings::GetBool(doc, "showDebugLogsInBuild", true);
@@ -153,6 +163,7 @@ void GeneralModule::SaveSettings(rapidjson::Document& doc)
     JsonSettings::SetInt(doc, "recentProjectsLimit", mRecentProjectsLimit);
     JsonSettings::SetBool(doc, "showWelcomeScreen", mShowWelcomeScreen);
     JsonSettings::SetBool(doc, "autosaveScenes", Autosave::Enabled());
+    JsonSettings::SetBool(doc, "errorToasts", GetDebugLogWindow()->mErrorToasts);
     JsonSettings::SetInt(doc, "autosaveMinutes", Autosave::IntervalMinutes());
     JsonSettings::SetBool(doc, "showDebugInEditor", mShowDebugInEditor);
     JsonSettings::SetBool(doc, "showDebugLogsInBuild", mShowDebugLogsInBuild);

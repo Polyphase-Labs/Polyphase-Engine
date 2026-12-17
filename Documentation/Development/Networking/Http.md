@@ -429,7 +429,7 @@ Until that is understood, on GameCube finish the downloads first and play downlo
 ### Dolphin itself
 
 - **"Failed to init core" on a `.dol`:** Dolphin 2609 refuses a `.dol` whose last section is not a multiple of 32 bytes, and devkitPro's `elf2dol` does not round it. Packaging pads the sections for GameCube and Wii, so a package made by a current editor boots. A `.dol` built some other way can still hit it; the same build as an `.elf` boots.
-- **A long blank window before a Wii game starts:** with SD card folder sync on, Dolphin rebuilds the whole SD image from `Load/WiiSDSync` before every Wii game. The editor copies each packaged project into that folder, so it grows; a few gigabytes means minutes of waiting. Remove projects you no longer need from it, or turn folder sync off for a quick run.
+- **A long blank window before a Wii game starts:** with SD card folder sync on, Dolphin rebuilds the whole SD image from `Load/WiiSDSync` before every Wii game. Every project copied into that folder makes it grow; a few gigabytes means minutes of waiting. Remove projects you no longer need from it, or turn folder sync off for a quick run.
 - **Two Dolphin windows at once** share the SD image and get in each other's way. Close one before starting another Wii game.
 
 ## Migration notes

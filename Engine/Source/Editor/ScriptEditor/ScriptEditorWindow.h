@@ -37,6 +37,21 @@ public:
     void DoCloseCurrentBuffer();
 
 private:
+    // Find and replace in the file in front.
+    void DrawFindBar();
+    bool FindNext(bool forward);
+    void ReplaceCurrent();
+    int32_t ReplaceAll();
+
+    bool mFindOpen = false;
+    bool mFindFocus = false;
+    bool mFindMatchCase = false;
+    // A find or replace box has the keyboard this frame: the code editor must not take the keys too.
+    bool mFindTyping = false;
+    char mFindText[128] = {};
+    char mReplaceText[128] = {};
+    std::string mFindStatus;
+
     void* mEditor = nullptr; // Zep::ZepEditor_ImGui* (opaque, created on first OpenFile)
     bool mInitialized = false;
 

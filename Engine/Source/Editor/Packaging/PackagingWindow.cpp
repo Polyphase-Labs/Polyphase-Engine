@@ -1132,7 +1132,7 @@ void PackagingWindow::DrawBuildButtons()
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         {
-            ImGui::SetTooltip("Build & Run is only available for GameCube, Wii, 3DS, and Android");
+            ImGui::SetTooltip("Build & Run needs an emulator (GameCube, Wii, 3DS), a device (Android),\nor a desktop target for the computer the editor is running on.");
         }
     }
 

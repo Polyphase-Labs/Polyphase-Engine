@@ -156,6 +156,17 @@ bool PlatformSupportsRun(Platform platform)
         case Platform::N3DS:
         case Platform::Android:
             return true;
+        // A desktop build runs when it is for the computer the editor is on.
+#if PLATFORM_WINDOWS
+        case Platform::Windows:
+            return true;
+#elif PLATFORM_LINUX
+        case Platform::Linux:
+            return true;
+#elif PLATFORM_MAC
+        case Platform::Mac:
+            return true;
+#endif
         default:
             return false;
     }

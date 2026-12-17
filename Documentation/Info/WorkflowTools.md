@@ -23,6 +23,7 @@ A set of editor panels and commands for finding things, keeping a scene tidy and
 | Preview As | View > Preview As | |
 | Align, distribute, drop | Edit menu | |
 | Script bookmarks | Tools > Script Bookmarks | Ctrl+Alt+B, Ctrl+Alt+N |
+| Undo History | View > Panels > Undo History | |
 
 Every key can be changed in Edit > Editor Hotkeys.
 

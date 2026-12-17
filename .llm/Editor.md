@@ -74,6 +74,19 @@ Key high-level methods (all `EXE_*` prefixed):
 
 Also: `CreateNewProject()`, `OpenProject()`, `SaveScene()`, `ImportAsset()`, `BuildData()`, `DuplicateNodes()`.
 
+**Per-tab history.** `EditorState::ShelveEditScene` parks the stacks on the `EditScene` (`StashUndoRedo`) and `OpenEditScene(idx)` brings them back (`RestoreUndoRedo`), unless that open re-instantiated scene-linked nodes, in which case they are discarded: the actions hold raw `Node*` to the destroyed nodes. `PurgePluginActions` walks the parked stacks too. `UndoRedoTo(count)` backs the Undo History panel in `EditorExtras.cpp`.
+
+## Saving and Unsaved Work
+
+- `EditorHasUnsavedWork()` / `EditorGuardUnsaved(reason, then, cancel)` in `EditorImgui.cpp` are the one unsaved-changes prompt. Quit (`EditorMain.cpp`), `RequestOpenProject` / `RequestCloseProject` (both take `confirmUnsaved`, false for automation), new project and `EditorCloseSceneTab` all go through it. It covers dirty assets, Script Editor buffers (`ScriptEditorWindow::GetUnsavedFiles` / `SaveAllUnsaved`) and never-saved scene tabs.
+- `ActionManager::SaveAllDirty` (Ctrl+Shift+S) saves what is dirty. `ResaveAllAssets` rewrites everything and is a migration tool.
+- Saving a dirty `Scene` through `AssetManager::SaveAsset` is correct for an open tab: `Scene::SaveStream` captures the live tree first.
+- `ActionManager::DeleteAsset` / `DeleteAssetDir` move files to `<Project>/Intermediate/Trash/<stamp>/`. UI deletes go through `EditorRequestDeleteAssets`, which asks and lists referencers from `AssetDatabase`.
+- `Stream::WriteFile` in editor builds writes `<path>.tmp` and renames it over the target.
+- `SceneTools/Autosave`: `Scene::SaveSnapshot` captures the live tree into a transient scene and writes it with the real asset's header, so the asset and its dirty flag are untouched. Copies live in `Intermediate/Autosave/` and are deleted on save and on a normal project close or quit; any found by `OnProjectOpened` mean a crash.
+
+User guide: `Documentation/Info/SavingAndRecovery.md`.
+
 ## EditorUIHookManager (Extension System)
 
 Enables addons/plugins to extend the editor UI. Categories of hooks:
@@ -165,6 +178,8 @@ Bindings serialize by **symbolic key name** (`"Z"`, `"Numpad 5"`, `"F11"`) — n
 **Files:** `Packaging/PackagingWindow.h/.cpp`, `PackagingSettings.h`, `BuildProfile.h`
 
 Multi-platform build system with build profiles. Supports Docker for console builds. Targets: Windows, Linux, GameCube, Wii, 3DS. Features: asset embedding, emulator launching, 3dslink support.
+
+`Packaging/DeploymentView` shows what a profile's package needs on the device. It scans `ActionManager::GetPackagedDir(targetId, platform)` and classifies every entry in `DeploymentView::Classify` (copy, inside the executable, not needed) from the profile's Embedded / Static / Pak flags and the platform; before a first build it synthesises the expected layout in `BuildExpected`. The rules there mirror what `BuildPhase1` writes and what `Engine.cpp::Initialize` reads at boot, so a change to either needs the same change in `Classify` and in the tables in `Documentation/Info/BuildProfiles.md`. `ActionManager::FinishPackagedOutput` runs at the end of every successful build (cache hits included): it records the last-build line and copies the package to the profile's Output Directory when one is set.
 
 ## ImGuizmo Integration
 

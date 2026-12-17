@@ -3982,6 +3982,11 @@ static void DrawPropertyList(Object* owner, std::vector<Property>& props)
             ImGui::Text(displayText);
             if (isOverride) ImGui::PopStyleColor();
 
+            if (!prop.mTooltip.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            {
+                ImGui::SetTooltip("%s", prop.mTooltip.c_str());
+            }
+
             // Right-click the label → "Revert to Source" (only meaningful
             // for sub-scene-linked nodes where a source default exists).
             DrawPropertyLabelMenu(owner, ownerType, ownerNode, prop, isOverride);
@@ -6142,10 +6147,12 @@ static void DrawScenePanel()
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - labelW - innerSp);
     }
 
-    if (ImGui::InputText(ICON_FILTER "##HierarchyFilter", &sFilterStrTemp, ImGuiInputTextFlags_EnterReturnsTrue))
+    // Filters as you type; no Enter needed.
+    if (ImGui::InputText(ICON_FILTER "##HierarchyFilter", &sFilterStrTemp))
     {
+        const bool hadFilter = !sFilterStr.empty();
         sFilterStr = sFilterStrTemp;
-        if (sFilterStr == "")
+        if (sFilterStr.empty() && hadFilter)
         {
             filterCleared = true;
         }
@@ -10190,9 +10197,47 @@ static void DrawAssetsPanel()
     }
 }
 
+// One edit of a material's shader parameters, kept whole: the list is short and
+// a parameter can be a float, a vector or a texture.
+class ActionSetShaderParams : public Action
+{
+public:
+    ActionSetShaderParams(Material* material, const std::vector<ShaderParameter>& before, const std::vector<ShaderParameter>& after) :
+        mMaterial(material),
+        mBefore(before),
+        mAfter(after)
+    {
+    }
+
+    void Execute() override { Apply(mAfter); }
+    void Reverse() override { Apply(mBefore); }
+    const char* GetName() override { return "EditShaderParameter"; }
+
+private:
+    void Apply(const std::vector<ShaderParameter>& values)
+    {
+        Material* material = mMaterial.Get<Material>();
+        if (material != nullptr)
+        {
+            material->GetParameters() = values;
+            material->SetDirtyFlag();
+        }
+    }
+
+    AssetRef mMaterial;
+    std::vector<ShaderParameter> mBefore;
+    std::vector<ShaderParameter> mAfter;
+};
+
 static void DrawMaterialShaderParams(Material* mat)
 {
     std::vector<ShaderParameter>& params = mat->GetParameters();
+
+    // What the parameters were when the drag or text edit in progress began.
+    static std::vector<ShaderParameter> sEditStart;
+    const std::vector<ShaderParameter> frameStart = params;
+    bool commit = false;
+    bool commitFromFrameStart = false;
 
     if (params.size() == 0)
         return;
@@ -10221,20 +10266,38 @@ static void DrawMaterialShaderParams(Material* mat)
         if (param.mType == ShaderParameterType::Scalar)
         {
             ImGui::DragFloat("", &param.mFloatValue[0]);
+            if (ImGui::IsItemActivated()) sEditStart = frameStart;
+            if (ImGui::IsItemDeactivatedAfterEdit()) commit = true;
         }
         else if (param.mType == ShaderParameterType::Vector)
         {
             ImGui::OctDragScalarN("", ImGuiDataType_Float, &param.mFloatValue[0], 3, 1.0f, nullptr, nullptr, "%.2f", 0);
+            if (ImGui::IsItemActivated()) sEditStart = frameStart;
+            if (ImGui::IsItemDeactivatedAfterEdit()) commit = true;
         }
         else if (param.mType == ShaderParameterType::Texture)
         {
-            Polyphase::AssetRefPicker(param.mName.c_str(), param.mTextureValue, Texture::GetStaticType());
+            if (Polyphase::AssetRefPicker(param.mName.c_str(), param.mTextureValue, Texture::GetStaticType()))
+            {
+                commit = true;
+                commitFromFrameStart = true;
+            }
         }
 
         ImGui::PopID();
     }
 
     ImGui::PopID();
+
+    if (commit)
+    {
+        // Put the old values back first: the action applies the new ones itself.
+        const std::vector<ShaderParameter> after = params;
+        const std::vector<ShaderParameter>& before = (commitFromFrameStart || sEditStart.size() != after.size()) ? frameStart : sEditStart;
+        params = before;
+        ActionManager::Get()->ExecuteAction(new ActionSetShaderParams(mat, before, after));
+        sEditStart.clear();
+    }
 }
 
 static void DrawInstancedMeshExtra(InstancedMesh3D* instMesh)
@@ -10689,6 +10752,35 @@ static void DrawPropertiesPanel()
                                 [](const Property& prop) { return prop.mName == "Target Screen"; }),
                             props.end());
                     }
+                }
+
+                if (Node* editedNode = obj->As<Node>())
+                {
+                    const size_t selectedCount = GetEditorState()->GetSelectedNodes().size();
+                    if (selectedCount > 1 && GetEditorState()->IsNodeSelected(editedNode))
+                    {
+                        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "Editing %d nodes: a change here goes to all of them.", (int)selectedCount);
+                    }
+                }
+
+                static char sInspectorFilter[64] = "";
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::InputTextWithHint("##InspectorFilter", "Filter properties...", sInspectorFilter, sizeof(sInspectorFilter));
+
+                if (sInspectorFilter[0] != '\0')
+                {
+                    std::string needle = sInspectorFilter;
+                    std::transform(needle.begin(), needle.end(), needle.begin(), [](unsigned char c) { return (char)tolower(c); });
+
+                    props.erase(
+                        std::remove_if(props.begin(), props.end(),
+                            [&needle](const Property& prop)
+                            {
+                                std::string haystack = prop.mName + " " + prop.mDisplayName + " " + prop.mCategory;
+                                std::transform(haystack.begin(), haystack.end(), haystack.begin(), [](unsigned char c) { return (char)tolower(c); });
+                                return haystack.find(needle) == std::string::npos;
+                            }),
+                        props.end());
                 }
 
                 DrawPropertyList(obj, props);
@@ -12662,7 +12754,7 @@ static void DrawMainMenuBar()
         if (ImGui::Button(ICON_BX_MOVE))
             gizmoOp = ImGuizmo::TRANSLATE;
         if (isTranslate) ImGui::PopStyleColor();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Translate (Space+G)");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Translate (%s)", EditorHotkeyMap::BindingToDisplayString(EditorHotkeyMap::Get()->GetBinding(EditorAction::Gizmo_TranslateImGuizmo)).c_str());
 
         // Rotate button
         ImGui::SameLine();
@@ -12671,7 +12763,7 @@ static void DrawMainMenuBar()
         if (ImGui::Button(ICON_LUCIDE_ROTATE_3D))
             gizmoOp = ImGuizmo::ROTATE;
         if (isRotate) ImGui::PopStyleColor();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Rotate (Space+R)");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Rotate (%s)", EditorHotkeyMap::BindingToDisplayString(EditorHotkeyMap::Get()->GetBinding(EditorAction::Gizmo_RotateImGuizmo)).c_str());
 
         // Scale button
         ImGui::SameLine();
@@ -12680,7 +12772,7 @@ static void DrawMainMenuBar()
         if (ImGui::Button(ICON_MAGE_SCALE_UP))
             gizmoOp = ImGuizmo::SCALE;
         if (isScale) ImGui::PopStyleColor();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Scale (Space+S)");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Scale (%s)", EditorHotkeyMap::BindingToDisplayString(EditorHotkeyMap::Get()->GetBinding(EditorAction::Gizmo_ScaleImGuizmo)).c_str());
 
         // Draw addon gizmo tools (Batch 10)
         {
@@ -12700,7 +12792,7 @@ static void DrawMainMenuBar()
         if (ImGui::Button(isLocal ? ICON_MDI_AXIS_ARROW "  Local" : ICON_GLOBE "  World"))
             gizmoMode = isLocal ? ImGuizmo::WORLD : ImGuizmo::LOCAL;
         if (isLocal) ImGui::PopStyleColor();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Toggle Local/World (Ctrl+T)");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Toggle Local/World (%s)", EditorHotkeyMap::BindingToDisplayString(EditorHotkeyMap::Get()->GetBinding(EditorAction::Gizmo_TransformLocalToggle)).c_str());
 
         // Transform snapping toggle + snap target
         if (ViewportModule* viewportPrefs = ViewportModule::Get())
@@ -12735,6 +12827,7 @@ static void DrawMainMenuBar()
             ImGui::BeginTabBar("SceneTabBar", kSceneTabBarFlags))
         {
             int32_t openedTab = activeSceneIdx;
+            int32_t closeOthersKeep = -1;
 
             for (int32_t n = 0; n < (int32_t)scenes.size(); n++)
             {
@@ -12774,9 +12867,29 @@ static void DrawMainMenuBar()
                     ImGui::EndTabItem();
                 }
 
-                // Scene tab context menu (Batch 8)
+                // Scene tab context menu
                 if (ImGui::BeginPopupContextItem())
                 {
+                    Scene* tabScene = scene.mSceneAsset.Get<Scene>();
+                    AssetStub* tabStub = tabScene ? AssetManager::Get()->GetAssetStub(tabScene->GetName()) : nullptr;
+
+                    if (ImGui::MenuItem("Save", nullptr, false, tabStub != nullptr && tabScene->GetDirtyFlag()))
+                    {
+                        AssetManager::Get()->SaveAsset(*tabStub);
+                    }
+                    if (ImGui::MenuItem("Close"))
+                    {
+                        opened = false;
+                    }
+                    if (ImGui::MenuItem("Close Others", nullptr, false, scenes.size() > 1))
+                    {
+                        closeOthersKeep = n;
+                    }
+                    if (ImGui::MenuItem("Show in Assets", nullptr, false, tabStub != nullptr))
+                    {
+                        GetEditorState()->BrowseToAsset(tabStub->mName);
+                    }
+
                     EditorUIHookManager* hookMgr = EditorUIHookManager::Get();
                     if (hookMgr != nullptr) hookMgr->DrawSceneTabContextItems();
                     ImGui::EndPopup();
@@ -12794,6 +12907,24 @@ static void DrawMainMenuBar()
                 openedTab != activeSceneIdx)
             {
                 GetEditorState()->OpenEditScene(openedTab);
+            }
+
+            if (closeOthersKeep >= 0)
+            {
+                // Saved tabs close at once. One with unsaved changes asks, and the
+                // rest wait for that answer: choose Close Others again afterwards.
+                for (int32_t other = (int32_t)GetEditorState()->mEditScenes.size() - 1; other >= 0; --other)
+                {
+                    if (other == closeOthersKeep)
+                        continue;
+
+                    const size_t before = GetEditorState()->mEditScenes.size();
+                    EditorCloseSceneTab(other);
+                    if (GetEditorState()->mEditScenes.size() == before)
+                        break;
+                    if (other < closeOthersKeep)
+                        --closeOthersKeep;
+                }
             }
 
             ImGui::EndTabBar();

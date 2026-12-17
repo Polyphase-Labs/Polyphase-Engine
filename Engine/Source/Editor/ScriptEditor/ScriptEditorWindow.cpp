@@ -181,6 +181,15 @@ void ScriptEditorWindow::DrawContent()
         {
             DoNew();
         }
+        else if (EditorShortcutModDown() && (ImGui::IsKeyPressed(ImGuiKey_F, false) || ImGui::IsKeyPressed(ImGuiKey_H, false)))
+        {
+            mFindOpen = true;
+            mFindFocus = true;
+        }
+        else if (mFindOpen && ImGui::IsKeyPressed(ImGuiKey_F3, false))
+        {
+            FindNext(!ImGui::GetIO().KeyShift);
+        }
 
         // F9: toggle Lua breakpoint at the cursor's line in the active buffer.
         if (EditorHotkeyMap::Get() != nullptr &&
@@ -227,6 +236,46 @@ void ScriptEditorWindow::DrawContent()
     if (ImGui::Button(ICON_DASHICONS_NO_ALT "##ScriptClose"))
         DoCloseCurrentBuffer();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Close");
+
+    ImGui::SameLine();
+    if (ImGui::Button(ICON_IC_BASELINE_SEARCH "##ScriptFind"))
+    {
+        mFindOpen = !mFindOpen;
+        mFindFocus = mFindOpen;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Find and Replace (Ctrl+F)");
+
+    // Every file that is open, to switch between them. A star marks unsaved edits.
+    ImGui::SameLine();
+    if (ImGui::BeginCombo("##OpenFiles", "Open Files", ImGuiComboFlags_NoPreview))
+    {
+        bool any = false;
+        ZepBuffer* front = zep->GetActiveBuffer();
+        for (auto& buf : zep->GetBuffers())
+        {
+            if (buf->GetFilePath().empty() && buf->GetName().find("Untitled_") != 0)
+                continue;
+
+            any = true;
+            std::string label = buf->GetName();
+            if (buf->HasFileFlags(FileFlags::Dirty))
+                label += " *";
+
+            ImGui::PushID(buf.get());
+            if (ImGui::Selectable(label.c_str(), buf.get() == front))
+            {
+                if (zep->GetActiveTabWindow() && zep->GetActiveTabWindow()->GetActiveWindow())
+                    zep->GetActiveTabWindow()->GetActiveWindow()->SetBuffer(buf.get());
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s", buf->GetFilePath().string().c_str());
+            ImGui::PopID();
+        }
+        if (!any)
+            ImGui::TextDisabled("No files open");
+        ImGui::EndCombo();
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open files");
 
     // Recent files dropdown
     ImGui::SameLine();
@@ -280,6 +329,12 @@ void ScriptEditorWindow::DrawContent()
         ImGui::TextDisabled("%s", name.c_str());
     }
 
+    mFindTyping = false;
+    if (mFindOpen)
+    {
+        DrawFindBar();
+    }
+
     // --- Zep editor region ---
     ImVec2 regionAvail = ImGui::GetContentRegionAvail();
     ImVec2 cursorPos = ImGui::GetCursorScreenPos();
@@ -294,7 +349,7 @@ void ScriptEditorWindow::DrawContent()
         // Invisible button to capture click/keyboard input for Zep
         ImGui::InvisibleButton("##ZepInput", regionAvail);
         bool zepHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
-        if (ImGui::IsItemActive() || zepHovered)
+        if ((ImGui::IsItemActive() || zepHovered) && !mFindTyping)
         {
             zep->HandleInput();
 
@@ -303,6 +358,192 @@ void ScriptEditorWindow::DrawContent()
             ImGui::GetIO().WantTextInput = true;
             ImGui::GetIO().WantCaptureKeyboard = true;
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Find and replace
+// ---------------------------------------------------------------------------
+static std::string LowerCopy(std::string text)
+{
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return (char)tolower(c); });
+    return text;
+}
+
+// The active buffer's text, the needle, and both lowered unless matching case.
+static bool GetFindContext(ZepEditor_ImGui* zep, const char* find, bool matchCase,
+    ZepBuffer*& outBuffer, ZepWindow*& outWindow, std::string& outText, std::string& outNeedle)
+{
+    outBuffer = zep->GetActiveBuffer();
+    ZepTabWindow* tabWindow = zep->GetActiveTabWindow();
+    outWindow = tabWindow ? tabWindow->GetActiveWindow() : nullptr;
+    if (outBuffer == nullptr || outWindow == nullptr || find[0] == '\0')
+        return false;
+
+    outText = outBuffer->GetBufferText(outBuffer->Begin(), outBuffer->End());
+    outNeedle = find;
+    if (!matchCase)
+    {
+        outText = LowerCopy(outText);
+        outNeedle = LowerCopy(outNeedle);
+    }
+    return true;
+}
+
+bool ScriptEditorWindow::FindNext(bool forward)
+{
+    if (!mInitialized || !mEditor)
+        return false;
+
+    ZepEditor_ImGui* zep = AsZep(mEditor);
+    ZepBuffer* buffer = nullptr;
+    ZepWindow* window = nullptr;
+    std::string text;
+    std::string needle;
+    if (!GetFindContext(zep, mFindText, mFindMatchCase, buffer, window, text, needle))
+        return false;
+
+    const size_t cursor = (size_t)std::max(0L, window->GetBufferCursor().Index());
+    size_t found = std::string::npos;
+
+    if (forward)
+    {
+        found = text.find(needle, cursor + 1);
+        if (found == std::string::npos)
+            found = text.find(needle);
+    }
+    else
+    {
+        if (cursor > 0)
+            found = text.rfind(needle, cursor - 1);
+        if (found == std::string::npos)
+            found = text.rfind(needle);
+    }
+
+    if (found == std::string::npos)
+    {
+        mFindStatus = "Not found";
+        return false;
+    }
+
+    size_t count = 0;
+    size_t index = 0;
+    for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size()))
+    {
+        ++count;
+        if (at <= found)
+            index = count;
+    }
+
+    char status[48];
+    snprintf(status, sizeof(status), "%d of %d", (int)index, (int)count);
+    mFindStatus = status;
+
+    window->SetBufferCursor(GlyphIterator(buffer, (unsigned long)found));
+    return true;
+}
+
+void ScriptEditorWindow::ReplaceCurrent()
+{
+    if (!mInitialized || !mEditor)
+        return;
+
+    ZepEditor_ImGui* zep = AsZep(mEditor);
+    ZepBuffer* buffer = nullptr;
+    ZepWindow* window = nullptr;
+    std::string text;
+    std::string needle;
+    if (!GetFindContext(zep, mFindText, mFindMatchCase, buffer, window, text, needle))
+        return;
+
+    // Replace the match under the cursor, or go to the next one first.
+    const size_t cursor = (size_t)std::max(0L, window->GetBufferCursor().Index());
+    if (text.compare(cursor, needle.size(), needle) != 0)
+    {
+        FindNext(true);
+        return;
+    }
+
+    ChangeRecord record;
+    buffer->Replace(GlyphIterator(buffer, (unsigned long)cursor), GlyphIterator(buffer, (unsigned long)(cursor + needle.size())),
+        std::string(mReplaceText), ReplaceRangeMode::Replace, record);
+    FindNext(true);
+}
+
+int32_t ScriptEditorWindow::ReplaceAll()
+{
+    if (!mInitialized || !mEditor)
+        return 0;
+
+    ZepEditor_ImGui* zep = AsZep(mEditor);
+    ZepBuffer* buffer = nullptr;
+    ZepWindow* window = nullptr;
+    std::string text;
+    std::string needle;
+    if (!GetFindContext(zep, mFindText, mFindMatchCase, buffer, window, text, needle))
+        return 0;
+
+    std::vector<size_t> matches;
+    for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size()))
+        matches.push_back(at);
+
+    // Last match first, so the earlier positions stay where they were found.
+    for (auto it = matches.rbegin(); it != matches.rend(); ++it)
+    {
+        ChangeRecord record;
+        buffer->Replace(GlyphIterator(buffer, (unsigned long)*it), GlyphIterator(buffer, (unsigned long)(*it + needle.size())),
+            std::string(mReplaceText), ReplaceRangeMode::Replace, record);
+    }
+
+    char status[48];
+    snprintf(status, sizeof(status), "Replaced %d", (int)matches.size());
+    mFindStatus = status;
+    return (int32_t)matches.size();
+}
+
+void ScriptEditorWindow::DrawFindBar()
+{
+    ImGui::SetNextItemWidth(220.0f);
+    if (mFindFocus)
+    {
+        ImGui::SetKeyboardFocusHere();
+        mFindFocus = false;
+    }
+    if (ImGui::InputTextWithHint("##ScriptFindText", "Find", mFindText, sizeof(mFindText), ImGuiInputTextFlags_EnterReturnsTrue))
+    {
+        FindNext(!ImGui::GetIO().KeyShift);
+        mFindFocus = true;
+    }
+    mFindTyping = mFindTyping || ImGui::IsItemActive();
+
+    ImGui::SameLine();
+    if (ImGui::Button("<##ScriptFindPrev")) FindNext(false);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Previous (Shift+F3)");
+    ImGui::SameLine();
+    if (ImGui::Button(">##ScriptFindNext")) FindNext(true);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Next (F3 or Enter)");
+
+    // Beside the arrows, so it stays in view on a narrow panel.
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", mFindStatus.empty() ? "       " : mFindStatus.c_str());
+
+    ImGui::SameLine();
+    ImGui::Checkbox("Match case", &mFindMatchCase);
+
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(180.0f);
+    ImGui::InputTextWithHint("##ScriptReplaceText", "Replace with", mReplaceText, sizeof(mReplaceText));
+    mFindTyping = mFindTyping || ImGui::IsItemActive();
+
+    ImGui::SameLine();
+    if (ImGui::Button("Replace")) ReplaceCurrent();
+    ImGui::SameLine();
+    if (ImGui::Button("Replace All")) ReplaceAll();
+
+    ImGui::SameLine();
+    if (ImGui::Button("X##ScriptFindClose") || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+    {
+        mFindOpen = false;
     }
 }
 

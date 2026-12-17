@@ -296,7 +296,7 @@ static uint64_t GetMemoryBytesForPlatform(Platform platform)
     switch (platform)
     {
         case Platform::Wii:      return 88ULL * 1024 * 1024;  // 24MB MEM1 + 64MB MEM2
-        case Platform::GameCube: return 43ULL * 1024 * 1024;  // ~43MB total
+        case Platform::GameCube: return 24ULL * 1024 * 1024;  // 24MB main RAM; the 16MB of ARAM only holds audio
         case Platform::N3DS:     return 128ULL * 1024 * 1024; // 128MB
         default:                 return 0; // Windows/Linux: no fixed cap
     }

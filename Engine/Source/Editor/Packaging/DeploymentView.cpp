@@ -109,6 +109,13 @@ void DeploymentView::Classify(Entry& entry) const
         return;
     }
 
+    if (StartsWith(lower, ToLower(mProjectName) + "/saves/"))
+    {
+        entry.mRole = Role::NotNeeded;
+        entry.mNote = "save data written by a test run";
+        return;
+    }
+
     // An addon target lays its package out its own way: assume it all ships.
     if (mAddonTarget)
     {
