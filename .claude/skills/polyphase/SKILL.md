@@ -294,7 +294,7 @@ if (Polyphase::AssetRefPicker("##spr", row.mSprite,
 
 **NEVER add `IsKeyJustDown(POLYPHASE_KEY_*)` checks directly in editor code.**
 All editor hotkeys must go through `EditorHotkeyMap` so users can remap them.
-The only hardcoded exceptions are PIE safety keys (Escape/F8/Alt+P/F10/Ctrl+Alt+P)
+The only hardcoded exceptions are PIE safety keys (F8/Alt+P/F10/Ctrl+Alt+P; stopping play is the remappable `PIE_Stop`)
 and the X/Y/Z transform-axis-lock keys — do not add new ones.
 
 1. Add a new value to the `EditorAction` enum in

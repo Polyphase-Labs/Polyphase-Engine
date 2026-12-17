@@ -6,7 +6,7 @@
 
 These global hotkeys can be activated no matter where the mouse cursor is located. For all other hotkeys, the mouse cursor must be inside the specific panel.
 
-- `Escape` Exit play-in-editor
+- `Escape` Exit play-in-editor. If your game uses Escape itself, change it under Editor Hotkeys > PIE > Stop Play in Editor
 - `Alt + P` Play/pause play-in-editor.
 - `Ctrl + Alt + P` Release cursor capture during play-in-editor (click Game Preview to recapture)
 - `F8` Eject from game camera during play-in-editor

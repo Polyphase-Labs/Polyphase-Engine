@@ -88,16 +88,13 @@ void InputManager::UpdateHotkeys()
 
     if (GetEditorState()->mPlayInEditor)
     {
-        if (IsKeyJustDown(POLYPHASE_KEY_ESCAPE))
+        if (GetEditorState()->mNodePropertySelect && IsKeyJustDown(POLYPHASE_KEY_ESCAPE))
         {
-            if (GetEditorState()->mNodePropertySelect)
-            {
-                GetEditorState()->ClearNodePropertySelect();
-            }
-            else
-            {
-                GetEditorState()->RequestEndPlayInEditor();
-            }
+            GetEditorState()->ClearNodePropertySelect();
+        }
+        else if (EditorHotkeyMap::Get()->IsPlayStopJustTriggered())
+        {
+            GetEditorState()->RequestEndPlayInEditor();
         }
         else if (IsKeyJustDown(POLYPHASE_KEY_P) && altDown && ctrlDown)
         {

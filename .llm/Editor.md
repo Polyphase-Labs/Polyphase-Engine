@@ -144,7 +144,7 @@ When the gate is `false` every editor hotkey query returns `false`, so the edito
 
 ### Hardcoded exceptions (NOT routed through `EditorAction`)
 
-- **PIE safety keys:** Escape / F8 / Alt+P / F10 / Ctrl+Alt+P inside `InputManager.cpp::UpdateHotkeys()`. These are always-on safety controls during PIE and must work even if the user has rebound everything else.
+- **PIE safety keys:** F8 / Alt+P / F10 / Ctrl+Alt+P inside `InputManager.cpp::UpdateHotkeys()`. These are always-on safety controls during PIE and must work even if the user has rebound everything else. Stopping play is the one remappable PIE key: `EditorAction::PIE_Stop` (Escape by default), read with `EditorHotkeyMap::IsPlayStopJustTriggered()`, which skips the PIE gate, allows extra modifiers, and falls back to Escape when the binding is cleared.
 - **Transform axis-lock:** X / Y / Z while inside an active rotate/scale mode at `Viewport3d.cpp::HandleAxisLocking()`. These are semantic — pressing X means lock to the X axis, that's not a "hotkey".
 - **Transform modifiers:** hold Shift = invert snapping, hold Control = precision, read with `IsShiftDown()` / `IsControlDown()` in `TransformSnap.cpp`. A `KeyBinding` cannot be a bare modifier (exact-modifier matching), so these are not `EditorAction`s; the snap *toggle* and mode cycle are (`Gizmo_SnapToggle`, `Gizmo_SnapCycleMode`). Because Control is held mid-transform, `InputManager` suppresses Undo / Redo / Save while a transform is active.
 - **Modal Enter/Escape:** Confirm/cancel keys inside ImGui dialogs (`EditorImgui.cpp:1308`, `1418`, `1499`) are dialog UI, not editor hotkeys.

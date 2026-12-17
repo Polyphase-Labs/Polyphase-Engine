@@ -67,7 +67,8 @@ static const EditorActionInfo sActionMetadata[(int32_t)EditorAction::Count] =
     { "Mode: Paint Instance", "Mode",   "Enter the instance paint mode",       "Mode_PaintInstance",     KB(POLYPHASE_KEY_5, true, false, true ) },
 
     // ----- Play-In-Editor -----
-    { "Toggle Play in Editor","PIE",    "Start Play-In-Editor (PIE safety keys F8/Esc/F10/Alt+P stay fixed during PIE)", "PIE_Toggle", KB(POLYPHASE_KEY_P, false, false, true) },
+    { "Toggle Play in Editor","PIE",    "Start Play-In-Editor (PIE safety keys F8/F10/Alt+P stay fixed during PIE)", "PIE_Toggle", KB(POLYPHASE_KEY_P, false, false, true) },
+    { "Stop Play in Editor",  "PIE",    "End Play-In-Editor. Works while the game has the mouse. Remap it when your game uses Escape itself. Cleared, it falls back to Escape", "PIE_Stop", KB(POLYPHASE_KEY_ESCAPE) },
 
     // ----- Recording -----
     { "Start / Stop Recording", "Recording", "Record the editor window to a video file. Works during Play-In-Editor too", "Record_Toggle", KB(POLYPHASE_KEY_R, true, false, true) },

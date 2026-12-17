@@ -132,9 +132,9 @@ void EditorHotkeysWindow::Draw()
     if (ImGui::Begin("Editor Hotkeys", &mIsOpen, ImGuiWindowFlags_NoCollapse))
     {
         ImGui::TextWrapped(
-            "Remap editor shortcuts and viewport movement keys. PIE safety keys "
-            "(Escape, F8, Alt+P, F10, Ctrl+Alt+P) and the X/Y/Z transform-axis "
-            "lock keys are fixed and cannot be remapped.");
+            "Remap editor shortcuts and viewport movement keys. The key that stops "
+            "play is under PIE. The other PIE safety keys (F8, Alt+P, F10, "
+            "Ctrl+Alt+P) and the X/Y/Z transform-axis lock keys are fixed.");
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();

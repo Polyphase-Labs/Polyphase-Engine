@@ -11,7 +11,8 @@
 // in editor code -- always go through EditorHotkeyMap so users can remap.
 //
 // Keys that intentionally remain hardcoded (NOT in this enum):
-//   - PIE safety: Escape, F8, Alt+P (during PIE), F10, Ctrl+Alt+P
+//   - PIE safety: F8, Alt+P (during PIE), F10, Ctrl+Alt+P. Stopping play is
+//     PIE_Stop (Escape by default), read with IsPlayStopJustTriggered()
 //   - Transform axis-lock: X / Y / Z while inside an active rotate/scale mode
 //   - Dialog confirm/cancel: Enter / Escape inside modals
 enum class EditorAction : int32_t
@@ -46,6 +47,7 @@ enum class EditorAction : int32_t
 
     // ----- Play-In-Editor -----
     PIE_Toggle,
+    PIE_Stop,
 
     // ----- Recording -----
     Record_Toggle,

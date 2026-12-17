@@ -30,6 +30,12 @@ public:
     // down. Returns false during captured PIE so game code owns those keys.
     bool IsActionJustTriggered(EditorAction action) const;
 
+    // PIE_Stop, read past the PIE gate: it has to work while the game owns the
+    // keyboard. Extra modifiers are allowed, since the player may be holding
+    // Shift or Ctrl for the game. An unbound action falls back to its default
+    // so play can always be ended from the keyboard.
+    bool IsPlayStopJustTriggered() const;
+
     // Fires an action without its key: for one frame, two frames from now, the
     // JustTriggered queries report it as pressed. Used by the command palette.
     // The delay lets the palette close first, since most call sites skip their

@@ -128,6 +128,27 @@ bool EditorHotkeyMap::IsActionJustTriggered(EditorAction action) const
     return MatchesBinding(b);
 }
 
+bool EditorHotkeyMap::IsPlayStopJustTriggered() const
+{
+    KeyBinding b = mBindings[(int32_t)EditorAction::PIE_Stop];
+    if (!b.IsValid())
+        b = GetEditorActionInfo(EditorAction::PIE_Stop).mDefault;
+
+    if (!INP_IsKeyJustDown(b.mKeyCode))
+        return false;
+
+    const bool ctrl  = INP_IsKeyDown(POLYPHASE_KEY_CONTROL_L) || INP_IsKeyDown(POLYPHASE_KEY_CONTROL_R);
+    const bool shift = INP_IsKeyDown(POLYPHASE_KEY_SHIFT_L)   || INP_IsKeyDown(POLYPHASE_KEY_SHIFT_R);
+    const bool alt   = INP_IsKeyDown(POLYPHASE_KEY_ALT_L)     || INP_IsKeyDown(POLYPHASE_KEY_ALT_R);
+
+    if (b.mCtrl  && !ctrl)  return false;
+    if (b.mShift && !shift) return false;
+    if (b.mAlt   && !alt)   return false;
+    if (b.mRequireSpace && !INP_IsKeyDown(POLYPHASE_KEY_SPACE)) return false;
+
+    return true;
+}
+
 // Map a Polyphase key code to the equivalent ImGuiKey enum value. Returns
 // ImGuiKey_None for keys that don't have a direct mapping. Covers the keys
 // that hotkey bindings actually use (letters, digits, function keys, common
