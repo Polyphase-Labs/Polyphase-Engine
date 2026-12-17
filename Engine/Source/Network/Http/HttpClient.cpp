@@ -46,6 +46,10 @@ namespace Http
 #include <thread>
 #include <utility>
 
+#if PLATFORM_DOLPHIN
+#include <ogc/lwp.h>
+#endif
+
 namespace
 {
     struct PendingRequest
@@ -87,7 +91,11 @@ namespace
         std::mutex                        completedMutex;
         std::deque<CompletedRequest>      completed;
 
+#if PLATFORM_DOLPHIN
+        std::vector<lwp_t>                workers;
+#else
         std::vector<std::thread>          workers;
+#endif
         std::atomic<bool>                 running{ false };
         // 32-bit ID counter — devkitPPC (PowerPC 32) has no native 8-byte
         // atomics and doesn't ship libatomic, so std::atomic<uint64_t>::fetch_add
@@ -197,6 +205,24 @@ namespace
     }
 }
 
+#if PLATFORM_DOLPHIN
+namespace
+{
+    // A std::thread on libogc gets the 8 KB default stack. The worker's receive
+    // buffer, the socket stack below it, TLS on top of that and whatever interrupt
+    // handler happens to run on this thread (the sound mixer does) do not fit:
+    // the overflow corrupted the heap and took the console down once audio was
+    // playing. Create the worker directly so it can have a real stack.
+    constexpr uint32_t kWorkerStackSize = 128 * 1024;
+
+    void* WorkerEntry(void*)
+    {
+        WorkerLoop();
+        return nullptr;
+    }
+}
+#endif
+
 namespace Http
 {
     void Initialize()
@@ -228,7 +254,19 @@ namespace Http
         sState->running.store(true, std::memory_order_release);
         for (int32_t i = 0; i < workerCount; ++i)
         {
+#if PLATFORM_DOLPHIN
+            lwp_t handle = LWP_THREAD_NULL;
+            if (LWP_CreateThread(&handle, WorkerEntry, nullptr, nullptr, kWorkerStackSize, 64) == 0)
+            {
+                sState->workers.push_back(handle);
+            }
+            else
+            {
+                LogError("Http: could not create a worker thread");
+            }
+#else
             sState->workers.emplace_back(WorkerLoop);
+#endif
         }
     }
 
@@ -259,6 +297,12 @@ namespace Http
         }
         sState->queueCv.notify_all();
 
+#if PLATFORM_DOLPHIN
+        for (lwp_t worker : sState->workers)
+        {
+            LWP_JoinThread(worker, nullptr);
+        }
+#else
         for (std::thread& worker : sState->workers)
         {
             if (worker.joinable())
@@ -266,6 +310,7 @@ namespace Http
                 worker.join();
             }
         }
+#endif
 
         // Drain the completion queue once so callbacks waiting on results can
         // observe a Cancelled response. Callers that registered after Shutdown

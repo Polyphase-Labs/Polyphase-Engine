@@ -10,6 +10,9 @@
 #include <network.h>
 #include <unistd.h>
 #include <string.h>
+#include <strings.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include <ctype.h>
 #include <string>
 
@@ -280,13 +283,48 @@ namespace
     // ------------------------------------------------------------------
     // HTTP/1.1 framing — works identically over plain TCP and TLS.
     // ------------------------------------------------------------------
-    bool ReadAll(ITransport& t, std::string& out, std::atomic<bool>& cancel, int64_t maxBytes, bool& tooLarge)
+    // Case-insensitive search for a header's value inside a raw header block.
+    // Returns "" when the header is absent.
+    std::string FindRawHeader(const std::string& headers, const char* name)
     {
-        char buf[4096];
+        const size_t nameLen = strlen(name);
+        size_t lineStart = 0;
+        while (lineStart < headers.size())
+        {
+            size_t eol = headers.find("\r\n", lineStart);
+            if (eol == std::string::npos) eol = headers.size();
+            if (eol - lineStart > nameLen && headers[lineStart + nameLen] == ':' &&
+                strncasecmp(headers.c_str() + lineStart, name, nameLen) == 0)
+            {
+                std::string value = headers.substr(lineStart + nameLen + 1, eol - lineStart - nameLen - 1);
+                while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) value.erase(0, 1);
+                return value;
+            }
+            lineStart = eol + 2;
+        }
+        return "";
+    }
+
+    // Reads one response. The end is taken from the response itself (Content-Length,
+    // or the last chunk of a chunked body) so the read stops as soon as everything
+    // has arrived instead of waiting for the server to close. Waiting for the close
+    // also loses data on some stacks: the tail of a larger body can be dropped when
+    // the close arrives right behind it. Falls back to read-until-close when the
+    // response gives no length.
+    bool ReadAll(ITransport& t, std::string& out, std::atomic<bool>& cancel, int64_t maxBytes, bool& tooLarge,
+                 bool expectBody)
+    {
+        // On the heap: the worker's stack is better spent on the socket stack and TLS.
+        std::vector<char> recvBuffer(4096);
+        char* buf = recvBuffer.data();
+        size_t bodyStart = std::string::npos;
+        int64_t contentLength = -1;
+        bool chunked = false;
+
         while (true)
         {
             if (cancel.load(std::memory_order_acquire)) return false;
-            const int n = t.Recv(buf, sizeof(buf));
+            const int n = t.Recv(buf, recvBuffer.size());
             if (n < 0) return false;
             if (n == 0) return true;
             if (maxBytes > 0 && (int64_t)out.size() + (int64_t)n > maxBytes)
@@ -295,6 +333,40 @@ namespace
                 return false;
             }
             out.append(buf, (size_t)n);
+
+            if (bodyStart == std::string::npos)
+            {
+                const size_t headerEnd = out.find("\r\n\r\n");
+                if (headerEnd == std::string::npos)
+                    continue;
+
+                bodyStart = headerEnd + 4;
+                const std::string headers = out.substr(0, headerEnd);
+
+                // "HTTP/1.1 204 No Content": some statuses never carry a body.
+                int status = 0;
+                const size_t space = headers.find(' ');
+                if (space != std::string::npos) status = atoi(headers.c_str() + space + 1);
+                if (!expectBody || status == 204 || status == 304 || (status >= 100 && status < 200))
+                    return true;
+
+                const std::string length = FindRawHeader(headers, "Content-Length");
+                if (!length.empty()) contentLength = (int64_t)strtoll(length.c_str(), nullptr, 10);
+                chunked = FindRawHeader(headers, "Transfer-Encoding").find("chunked") != std::string::npos;
+            }
+
+            const size_t bodyHave = out.size() - bodyStart;
+            if (chunked)
+            {
+                // The last chunk is a zero size line followed by an empty line.
+                if (out.size() >= 5 && out.compare(out.size() - 5, 5, "0\r\n\r\n") == 0 &&
+                    (bodyHave == 5 || out.compare(out.size() - 7, 2, "\r\n") == 0))
+                    return true;
+            }
+            else if (contentLength >= 0 && (int64_t)bodyHave >= contentLength)
+            {
+                return true;
+            }
         }
     }
 
@@ -502,7 +574,9 @@ namespace
             reqBuf.append(" HTTP/1.1\r\n");
             reqBuf.append("Host: "); reqBuf.append(url.host); reqBuf.append("\r\n");
             reqBuf.append("User-Agent: Polyphase/1.0\r\n");
-            reqBuf.append("Connection: close\r\n");
+            // Keep-alive, then we close once the whole response is in: a server that
+            // closes first can cost the end of the body (see ReadAll).
+            reqBuf.append("Connection: keep-alive\r\n");
 
             bool hasContentLength = false;
             for (const auto& kv : req.GetHeaders())
@@ -535,7 +609,7 @@ namespace
 
             std::string raw;
             bool tooLarge = false;
-            if (!ReadAll(*t, raw, cancelFlag, req.GetMaxBodyBytes(), tooLarge))
+            if (!ReadAll(*t, raw, cancelFlag, req.GetMaxBodyBytes(), tooLarge, verb != HttpVerb::Head))
             {
                 if (cancelFlag.load(std::memory_order_acquire))
                     outResponse.SetError(HttpError::Cancelled, "Cancelled");
@@ -550,6 +624,24 @@ namespace
             {
                 outResponse.SetError(HttpError::BadResponse, "Malformed HTTP response");
                 return;
+            }
+
+            // A body shorter than the server announced is a broken response, not a
+            // short file: say so instead of handing back half an image.
+            const std::string announced = outResponse.GetHeader("Content-Length");
+            if (!announced.empty() && verb != HttpVerb::Head &&
+                outResponse.GetHeader("Transfer-Encoding").find("chunked") == std::string::npos)
+            {
+                const size_t expected = (size_t)strtoul(announced.c_str(), nullptr, 10);
+                if (outResponse.GetBody().size() < expected)
+                {
+                    char detail[96];
+                    snprintf(detail, sizeof(detail), "Connection closed after %u of %u body bytes",
+                             (unsigned)outResponse.GetBody().size(), (unsigned)expected);
+                    outResponse.SetError(HttpError::Network, detail);
+                    return;
+                }
+                outResponse.MutableBody().resize(expected);
             }
 
             const int status = outResponse.GetStatus();
