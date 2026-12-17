@@ -328,11 +328,27 @@ void Scene::LoadStream(Stream& stream, Platform platform)
     }
 }
 
+#if EDITOR
+// Set for the length of one SaveStream call by SaveSnapshot: the node list is
+// written from this scene instead of from the asset being saved.
+static Scene* sSnapshotSource = nullptr;
+
+void Scene::SaveSnapshot(Stream& stream, Node* root)
+{
+    Scene* snapshot = NewTransientAsset<Scene>();
+    snapshot->Capture(root);
+
+    sSnapshotSource = snapshot;
+    SaveStream(stream, Platform::Count);
+    sSnapshotSource = nullptr;
+}
+#endif
+
 void Scene::SaveStream(Stream& stream, Platform platform)
 {
 #if EDITOR
     // Skip editor state access in headless mode (EditorState not initialized)
-    if (!IsHeadless())
+    if (!IsHeadless() && sSnapshotSource == nullptr)
     {
         // When saving a scene in editor, first check to see if it is opened as an edit scene.
         // If so, capture the current node first.
@@ -360,7 +376,13 @@ void Scene::SaveStream(Stream& stream, Platform platform)
 
     // If we increased the asset version, we also need to recapture the scene,
     // because instantiating nodes relies on the asset verison when processing extra data.
-    if (mVersion != ASSET_VERSION_CURRENT)
+#if EDITOR
+    const bool snapshot = (sSnapshotSource != nullptr);
+#else
+    const bool snapshot = false;
+#endif
+
+    if (mVersion != ASSET_VERSION_CURRENT && !snapshot)
     {
         NodePtr recaptureRoot = Instantiate();
         Capture(recaptureRoot.Get());
@@ -369,6 +391,13 @@ void Scene::SaveStream(Stream& stream, Platform platform)
     Asset::SaveStream(stream, platform);
 
     Scene* srcScene = this;
+
+#if EDITOR
+    if (snapshot)
+    {
+        srcScene = sSnapshotSource;
+    }
+#endif
 
     if (platform != Platform::Count)
     {

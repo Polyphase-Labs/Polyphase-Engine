@@ -6,6 +6,7 @@
 #include "Log.h"
 #include "Engine.h"
 #include "EditorState.h"
+#include "SceneTools/Autosave.h"
 
 #include "document.h"
 #include "imgui.h"
@@ -28,7 +29,22 @@ void GeneralModule::Render()
     {
         changed = true;
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Automatically save settings when closing the preferences window.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Save changed settings when the Preferences window is closed with its X button.");
+
+    ImGui::Spacing();
+
+    if (Polyphase::Checkbox("Autosave Scenes", &Autosave::Enabled()))
+    {
+        changed = true;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Keep a recovery copy of each scene that has unsaved changes.\nThe scene file itself is not written. After a crash, the editor offers the copy when the project is opened again.");
+
+    ImGui::BeginDisabled(!Autosave::Enabled());
+    if (ImGui::SliderInt("Autosave Every", &Autosave::IntervalMinutes(), 1, 30, "%d min"))
+    {
+        changed = true;
+    }
+    ImGui::EndDisabled();
 
     ImGui::Spacing();
 
@@ -50,13 +66,6 @@ void GeneralModule::Render()
 
     ImGui::Spacing();
 
-    if (Polyphase::Checkbox("Show Welcome Screen", &mShowWelcomeScreen))
-    {
-        changed = true;
-    }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show the welcome screen when opening the editor.");
-
-    ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
     ImGui::Text("Debugging");
@@ -120,6 +129,8 @@ void GeneralModule::LoadSettings(const rapidjson::Document& doc)
     mAutoSave = JsonSettings::GetBool(doc, "autoSave", true);
     mRecentProjectsLimit = JsonSettings::GetInt(doc, "recentProjectsLimit", 10);
     mShowWelcomeScreen = JsonSettings::GetBool(doc, "showWelcomeScreen", true);
+    Autosave::Enabled() = JsonSettings::GetBool(doc, "autosaveScenes", true);
+    Autosave::IntervalMinutes() = JsonSettings::GetInt(doc, "autosaveMinutes", 5);
     mShowDebugInEditor = JsonSettings::GetBool(doc, "showDebugInEditor", true);
     mShowDebugLogsInBuild = JsonSettings::GetBool(doc, "showDebugLogsInBuild", true);
     SetDebugLogsInBuildEnabled(mShowDebugLogsInBuild);
@@ -141,6 +152,8 @@ void GeneralModule::SaveSettings(rapidjson::Document& doc)
     JsonSettings::SetBool(doc, "autoSave", mAutoSave);
     JsonSettings::SetInt(doc, "recentProjectsLimit", mRecentProjectsLimit);
     JsonSettings::SetBool(doc, "showWelcomeScreen", mShowWelcomeScreen);
+    JsonSettings::SetBool(doc, "autosaveScenes", Autosave::Enabled());
+    JsonSettings::SetInt(doc, "autosaveMinutes", Autosave::IntervalMinutes());
     JsonSettings::SetBool(doc, "showDebugInEditor", mShowDebugInEditor);
     JsonSettings::SetBool(doc, "showDebugLogsInBuild", mShowDebugLogsInBuild);
     JsonSettings::SetBool(doc, "checkBuildDepsOnStartup", mCheckBuildDepsOnStartup);

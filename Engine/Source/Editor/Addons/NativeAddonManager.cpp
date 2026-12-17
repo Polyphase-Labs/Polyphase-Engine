@@ -4496,7 +4496,7 @@ bool NativeAddonManager::RecoverFromStuckAddons(const char* reason)
     // that something happened, and lets ImGui clean up popups that referred
     // to the now-gone project.
     LogDebug("RecoverFromStuckAddons: queueing reopen of %s", projectPath.c_str());
-    ActionManager::Get()->RequestOpenProject(projectPath.c_str());
+    ActionManager::Get()->RequestOpenProject(projectPath.c_str(), false);
     return true;
 }
 

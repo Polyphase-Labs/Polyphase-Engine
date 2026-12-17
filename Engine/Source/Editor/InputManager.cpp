@@ -143,7 +143,7 @@ void InputManager::UpdateHotkeys()
 
         if (hotkeys->IsActionJustTriggered(EditorAction::File_NewProject))
         {
-            ActionManager::Get()->CreateNewProject();
+            EditorGuardUnsaved("creating a new project", []() { ActionManager::Get()->CreateNewProject(); });
             // Fix issue where Ctrl+Shift+P modifiers feel stuck after the project dialog opens.
             ClearControlDown();
             ClearShiftDown();
@@ -166,7 +166,9 @@ void InputManager::UpdateHotkeys()
         {
             if (isScene && !transforming)
             {
-                ActionManager::Get()->RequestResaveAllAssets();
+                ActionManager::Get()->RequestSaveAllDirty();
+                ClearControlDown();
+                ClearShiftDown();
                 hotkeys->ConsumeBindingKey(EditorAction::File_SaveAllAssets);
             }
         }

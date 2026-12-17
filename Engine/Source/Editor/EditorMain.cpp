@@ -59,6 +59,7 @@
 #include "AssetManager.h"
 #include "EditorState.h"
 #include "EditorImgui.h"
+#include "SceneTools/Autosave.h"
 #include "BuildDependencyWindow.h"
 #include "Input/InputMap.h"
 #include "Input/PlayerInputSystem.h"
@@ -948,6 +949,11 @@ void EditorMain(int32_t argc, char** argv)
                 es->mResaveAllAtEndOfFrame = false;
                 ActionManager::Get()->ResaveAllAssets();
             }
+            else if (es->mSaveAllDirtyAtEndOfFrame)
+            {
+                es->mSaveAllDirtyAtEndOfFrame = false;
+                ActionManager::Get()->SaveAllDirty();
+            }
             else if (es->mBakeOcclusionAtEndOfFrame)
             {
                 es->mBakeOcclusionAtEndOfFrame = false;
@@ -1041,16 +1047,23 @@ void EditorMain(int32_t argc, char** argv)
         if (!ret && !GetEditorState()->mShutdownUnsavedCheck)
         {
             GetEditorState()->mShutdownUnsavedCheck = true;
-            std::vector<AssetStub*> unsavedAssets = AssetManager::Get()->GatherDirtyAssets();
-
-            if (unsavedAssets.size() > 0)
+            if (EditorHasUnsavedWork())
             {
                 // Need to wait on user response.
                 ret = true;
                 GetEngineState()->mQuit = false;
 
-                // Have the imgui callbacks set / clear the Quit and Shutdown check flags as appropriate.
-                EditorShowUnsavedAssetsModal(unsavedAssets);
+                EditorGuardUnsaved("quitting",
+                    []()
+                    {
+                        GetEditorState()->mShutdownUnsavedCheck = true;
+                        GetEngineState()->mQuit = true;
+                    },
+                    []()
+                    {
+                        GetEditorState()->mShutdownUnsavedCheck = false;
+                        GetEngineState()->mQuit = false;
+                    });
             }
         }
 
@@ -1061,6 +1074,9 @@ void EditorMain(int32_t argc, char** argv)
             if (hooks.postUpdate) hooks.postUpdate();
         }
     }
+
+    // A normal exit: the crash-recovery copies of open scenes are done with.
+    Autosave::OnProjectClosing();
 
     // Fire OnEditorShutdown before cleanup
     if (EditorUIHookManager::Get() != nullptr)

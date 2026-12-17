@@ -104,6 +104,9 @@ struct LocalBuildState
     bool mRunOnDevice{false};
     bool mForceRebuild{false};
     bool mOpenDirectoryOnFinish{true};
+    // The profile's Output Directory. A finished build is copied there as well.
+    // Not cleared by Reset(): set by the caller before BuildData, used once.
+    std::string mOutputCopyDir;
     // Snapshot of mForceRebuild captured in BuildData before it's cleared, so BuildPhase1
     // can still tell whether the user requested a force rebuild when it decides whether
     // to reuse the prebuilt Polyphase.exe.
@@ -353,6 +356,14 @@ public:
     void ClearActionHistory();
     void ClearActionFuture();
     void ResetUndoRedo();
+    // A scene tab keeps its undo history while another tab is in front.
+    void StashUndoRedo(struct EditScene& editScene);
+    void RestoreUndoRedo(struct EditScene& editScene);
+    void DiscardStashedUndoRedo(struct EditScene& editScene);
+    // Undoes or redoes until this many actions are applied. Used by the Undo History panel.
+    void UndoRedoTo(int32_t historyCount);
+    const std::vector<Action*>& GetActionHistory() const { return mActionHistory; }
+    const std::vector<Action*>& GetActionFuture() const { return mActionFuture; }
     void ExileNode(NodePtr node);
     void RestoreExiledNode(NodePtr node);
     void GatherScriptFiles(const std::string& dir, std::vector<std::string>& outFiles);
@@ -406,6 +417,10 @@ protected:
         const char* headerPath,
         const char* sourcePath);
 
+
+    void FinishPackagedOutput(const std::string& packagedDir, Platform platform);
+    std::string mLastBuildSummary;
+    std::string mLastBuildDir;
 
     std::vector<Action*> mActionHistory;
     std::vector<Action*> mActionFuture;
@@ -503,6 +518,8 @@ public:
     void RequestSaveScene(bool saveAs);
     void RequestSaveSelectedAsset();
     void RequestResaveAllAssets();
+    // Saves what has unsaved changes: assets, open scenes and script editor files.
+    void RequestSaveAllDirty();
     void RequestBakeOcclusion();
     void RequestClearOcclusion();
     // Queue non-mesh asset imports for end-of-frame. Appends to any imports
@@ -516,11 +533,13 @@ public:
     // (potentially many-second) Purge / ReloadAddons / Discover sequence
     // blocks the main thread. Pass empty/null path to trigger the OS folder
     // picker inside the worker (same as direct OpenProject).
-    void RequestOpenProject(const char* path);
+    // With confirmUnsaved, unsaved work is offered for saving first. Automation
+    // (the controller server, addon restart) passes false: nobody is there to answer.
+    void RequestOpenProject(const char* path, bool confirmUnsaved = true);
     // File > Close Project — closes the current project at end-of-frame.
     // Unloads every native addon DLL on the way out so addon Intermediate
     // folders are no longer file-locked and the user can rebuild on demand.
-    void RequestCloseProject();
+    void RequestCloseProject(bool confirmUnsaved = true);
     // Tools > Addons > Recover from stuck addons — Tier-2 recovery.
     void RequestAddonRecovery(const char* reason);
     // Tools > Addons > Restart Editor (Clean Addon Rebuild) — Tier-3 recovery.
@@ -647,11 +666,20 @@ public:
     void DrawBuildModal();
     bool IsBuildRunning() const;
     LocalBuildState& GetBuildState() { return mBuildState; }
+
+    // Where a build for this target lands: <Project>/Packaged/<Platform or target id>/.
+    std::string GetPackagedDir(const std::string& targetId, Platform platform) const;
+    // One line about the last finished build, for the packaging window. Empty before the first.
+    const std::string& GetLastBuildSummary() const { return mLastBuildSummary; }
+    const std::string& GetLastBuildDir() const { return mLastBuildDir; }
     void PrepareRelease();
     void ClearWorld();
     void DeleteAllNodes();
     void RecaptureAndSaveAllScenes();
     void ResaveAllAssets();
+    void SaveAllDirty();
+    // Deleted asset files and folders are moved to <Project>/Intermediate/Trash/
+    // rather than removed, so a wrong delete can be put back.
     void DeleteAsset(AssetStub* stub);
     void DeleteAssetDir(AssetDir* dir);
     bool DuplicateNodes(std::vector<Node*> nodes);

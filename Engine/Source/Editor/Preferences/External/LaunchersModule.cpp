@@ -506,7 +506,7 @@ std::string LaunchersModule::BuildLaunchCommand(Platform platform, const std::st
         case Platform::GameCube:
         case Platform::Wii:
             emulatorPath = mDolphinPath;
-            args = mDolphinArgs.empty() ? "{emulator --batch -e {output}" : mDolphinArgs;
+            args = mDolphinArgs.empty() ? "{emulator} --batch -e {output}" : mDolphinArgs;
             break;
 
         case Platform::N3DS:

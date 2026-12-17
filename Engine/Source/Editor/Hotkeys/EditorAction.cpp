@@ -39,7 +39,7 @@ static const EditorActionInfo sActionMetadata[(int32_t)EditorAction::Count] =
     { "Open Project",         "File",   "Open an existing project",            "File_OpenProject",       KB(POLYPHASE_KEY_P, true, false, false) },
     { "New Project",          "File",   "Create a new project",                "File_NewProject",        KB(POLYPHASE_KEY_P, true, true,  false) },
     { "Save Scene",           "File",   "Save the active scene",               "File_SaveScene",         KB(POLYPHASE_KEY_S, true, false, false) },
-    { "Save All Assets",      "File",   "Save every dirty asset",              "File_SaveAllAssets",     KB(POLYPHASE_KEY_S, true, true,  false) },
+    { "Save All",             "File",   "Save every asset, open scene and script with unsaved changes", "File_SaveAllAssets",     KB(POLYPHASE_KEY_S, true, true,  false) },
     { "Save Selected Asset",  "File",   "Save the asset selected in the browser","File_SaveSelectedAsset", KB(POLYPHASE_KEY_S, false, true, false) },
     { "Open Scene",           "File",   "Open a scene asset",                  "File_OpenScene",         KB(POLYPHASE_KEY_O, true, false, false) },
     { "Import Asset",         "File",   "Import an external asset file",       "File_ImportAsset",       KB(POLYPHASE_KEY_I, true, false, false) },
@@ -183,14 +183,14 @@ static const EditorActionInfo sActionMetadata[(int32_t)EditorAction::Count] =
     { "Paint: Adjust Brush",      "Paint", "Hold and drag to adjust brush radius/opacity",                       "Paint_BrushAdjust",          KB(POLYPHASE_KEY_F) },
 
     // ----- Version Control -----
-    { "Git: Open Panel",          "Version Control", "Open the Git workspace panel",                            "Git_OpenPanel",              KB(0) },
-    { "Git: Commit",              "Version Control", "Commit staged changes",                                   "Git_Commit",                 KB(0) },
+    { "Git: Open Panel",          "Version Control", "Open the Git workspace panel",                            "Git_OpenPanel",              KeyBinding() },
+    { "Git: Commit",              "Version Control", "Commit staged changes",                                   "Git_Commit",                 KeyBinding() },
     { "Git: Refresh Status",      "Version Control", "Refresh Git repository status",                           "Git_RefreshStatus",          KB(POLYPHASE_KEY_F5) },
-    { "Git: Fetch",               "Version Control", "Fetch from remote",                                       "Git_Fetch",                  KB(0) },
-    { "Git: Pull",                "Version Control", "Pull from remote",                                        "Git_Pull",                   KB(0) },
-    { "Git: Push",                "Version Control", "Push to remote",                                          "Git_Push",                   KB(0) },
-    { "Git: Quick Switch Branch", "Version Control", "Open quick branch switcher",                              "Git_QuickSwitchBranch",      KB(0) },
-    { "Git: Search History",      "Version Control", "Search commit history",                                   "Git_SearchHistory",          KB(0) },
+    { "Git: Fetch",               "Version Control", "Fetch from remote",                                       "Git_Fetch",                  KeyBinding() },
+    { "Git: Pull",                "Version Control", "Pull from remote",                                        "Git_Pull",                   KeyBinding() },
+    { "Git: Push",                "Version Control", "Push to remote",                                          "Git_Push",                   KeyBinding() },
+    { "Git: Quick Switch Branch", "Version Control", "Open quick branch switcher",                              "Git_QuickSwitchBranch",      KeyBinding() },
+    { "Git: Search History",      "Version Control", "Search commit history",                                   "Git_SearchHistory",          KeyBinding() },
 
     // ----- Lua Debugger -----
     { "Debug: Toggle Lua Breakpoint", "Lua Debugger", "Toggle a Lua breakpoint at the cursor's line in the Script Editor", "Debug_LuaToggleBreakpoint", KB(POLYPHASE_KEY_F9) },

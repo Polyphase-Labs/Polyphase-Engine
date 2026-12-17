@@ -386,7 +386,7 @@ void ProjectSelectWindow::DrawCreateProject()
 
     if (ImGui::Button("Create Project", ImVec2(buttonWidth, 40)))
     {
-        OnCreateNewProject();
+        EditorGuardUnsaved("creating a new project", [this]() { OnCreateNewProject(); });
     }
 
     if (!canCreate)

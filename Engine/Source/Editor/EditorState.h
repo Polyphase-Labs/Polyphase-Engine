@@ -100,6 +100,12 @@ struct EditScene
     NodePtr mRootNode;
     glm::mat4 mCameraTransform;
     std::vector<LinkedSceneProps> mLinkedSceneProps;
+
+    // Undo history parked here while another scene tab is in front. Owned by
+    // ActionManager (StashUndoRedo / RestoreUndoRedo / DiscardStashedUndoRedo).
+    std::vector<class Action*> mUndoHistory;
+    std::vector<class Action*> mUndoFuture;
+    std::vector<NodePtr> mUndoExiledNodes;
 };
 
 struct RecentScene
@@ -200,6 +206,7 @@ struct EditorState
     bool mSaveSceneAtEndOfFrame = false;
     bool mSaveSelectedAssetAtEndOfFrame = false;
     bool mResaveAllAtEndOfFrame = false;
+    bool mSaveAllDirtyAtEndOfFrame = false;
     bool mBakeOcclusionAtEndOfFrame = false;
     bool mClearOcclusionAtEndOfFrame = false;
     // Set by World::ResolveOccludees when a baked occluder no longer matches;

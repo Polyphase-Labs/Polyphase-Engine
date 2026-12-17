@@ -33,6 +33,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <ctime>
 
 #include "Log.h"
 #include "EditorConstants.h"
@@ -72,8 +73,10 @@
 #include "Utilities.h"
 #include "EditorUtils.h"
 #include "EditorImgui.h"
+#include "ScriptEditor/ScriptEditorWindow.h"
 #include "NodePath.h"
 #include "SceneTools/SubSceneOverrides.h"
+#include "SceneTools/Autosave.h"
 #include "Timeline/TimelineActions.h"
 #include "Log.h"
 
@@ -2229,6 +2232,8 @@ void ActionManager::BuildData(Platform platform, bool embedded)
                 }
             }
 
+            FinishPackagedOutput(packagedDir, platform);
+
             if (!IsHeadless())
             {
                 // Save flags before Reset clears them
@@ -2323,6 +2328,10 @@ void ActionManager::BuildData(Platform platform, bool embedded)
                             std::string cmd = launchers->BuildLaunchCommand(platform, outputPath);
                             LogDebug("Launching emulator: %s", cmd.c_str());
                             SYS_Exec(cmd.c_str());
+                        }
+                        else
+                        {
+                            LogError("The build is up to date, but no emulator is set for %s. Set one in Preferences > External > Launchers.", GetPlatformString(platform));
                         }
                     }
                 }
@@ -3171,6 +3180,7 @@ void ActionManager::BuildPhase1()
         if (!csharpOk)
         {
             AppendBuildOutput("ERROR: C# script compilation failed. Build aborted.\n");
+            mBuildState.mComplete.store(true);
             mBuildState.mSuccess.store(false);
             return;
         }
@@ -5086,6 +5096,68 @@ bool ActionManager::RunPostPackage(Platform platform, const std::string& project
     return true;
 }
 
+std::string ActionManager::GetPackagedDir(const std::string& targetId, Platform platform) const
+{
+    return GetEngineState()->mProjectDirectory + "Packaged/" + ResolvePackageSubdir(targetId, platform) + "/";
+}
+
+// The last step of a build that produced a package: copy it to the profile's
+// Output Directory when one is set, and note its size for the packaging window.
+void ActionManager::FinishPackagedOutput(const std::string& packagedDir, Platform platform)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+
+    uint64_t bytes = 0;
+    uint32_t files = 0;
+    for (const fs::directory_entry& entry : fs::recursive_directory_iterator(packagedDir, ec))
+    {
+        if (entry.is_regular_file(ec))
+        {
+            bytes += entry.file_size(ec);
+            ++files;
+        }
+    }
+
+    time_t now = time(nullptr);
+    struct tm local = {};
+#if PLATFORM_WINDOWS
+    localtime_s(&local, &now);
+#else
+    localtime_r(&now, &local);
+#endif
+    char when[16];
+    strftime(when, sizeof(when), "%H:%M", &local);
+
+    char summary[256];
+    snprintf(summary, sizeof(summary), "%s built at %s: %u files, %.1f MB",
+        ResolvePackageSubdir(mBuildState.mTargetId, platform).c_str(), when, files, (double)bytes / (1024.0 * 1024.0));
+    mLastBuildSummary = summary;
+    mLastBuildDir = packagedDir;
+
+    std::string copyDir = mBuildState.mOutputCopyDir;
+    mBuildState.mOutputCopyDir.clear();
+    if (copyDir.empty())
+        return;
+
+    ec.clear();
+    fs::create_directories(copyDir, ec);
+    ec.clear();
+    fs::copy(packagedDir, copyDir, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+    if (ec)
+    {
+        LogError("Could not copy the build to %s: %s", copyDir.c_str(), ec.message().c_str());
+        AppendBuildOutput("ERROR: Could not copy the build to " + copyDir + ": " + ec.message() + "\n");
+        mLastBuildSummary += ". Copy to the Output Directory failed";
+    }
+    else
+    {
+        LogDebug("Build copied to %s", copyDir.c_str());
+        AppendBuildOutput("Copied to: " + copyDir + "\n");
+        mLastBuildSummary += ", copied to " + copyDir;
+    }
+}
+
 void ActionManager::FinalizeLocalBuild()
 {
     // Join thread if joinable
@@ -5289,10 +5361,20 @@ void ActionManager::FinalizeLocalBuild()
     {
         LogError("Packaged executable not found: %s", (packagedDir + projectName + extension).c_str());
         LogError("Packaging failed. Please check the log for errors.");
+        AppendBuildOutput("ERROR: The packaged executable is missing: " + packagedDir + projectName + extension +
+                          "\n  The compiled file could not be copied there. Check that the folder is writable and that the game is not still running from it.\n");
 
-        EditorUIHookManager* hookMgr = EditorUIHookManager::Get();
-        if (hookMgr != nullptr) hookMgr->FireOnPackageFinished((int32_t)platform, false);
-        if (hookMgr != nullptr) hookMgr->FireOnPostBuild((int32_t)platform, false);
+        // Failed, so the build window stays up showing this and the Close button
+        // comes back through here once to fire the hooks. Left as a success, the
+        // window called this function again every frame.
+        mBuildState.mComplete.store(true);
+        mBuildState.mSuccess.store(false);
+        if (IsHeadless())
+        {
+            EditorUIHookManager* hookMgr = EditorUIHookManager::Get();
+            if (hookMgr != nullptr) hookMgr->FireOnPackageFinished((int32_t)platform, false);
+            if (hookMgr != nullptr) hookMgr->FireOnPostBuild((int32_t)platform, false);
+        }
         return;
     }
 
@@ -5347,6 +5429,8 @@ void ActionManager::FinalizeLocalBuild()
             packagedDir);
         cache->SaveManifest();
     }
+
+    FinishPackagedOutput(packagedDir, platform);
 
     EditorUIHookManager* hookMgr = EditorUIHookManager::Get();
     if (hookMgr != nullptr) hookMgr->FireOnPackageFinished((int32_t)platform, true);
@@ -6264,6 +6348,13 @@ void ActionManager::PurgePluginActions(const std::string& pluginTag)
     purgeFrom(mActionHistory);
     purgeFrom(mActionFuture);
 
+    // And the histories parked on the scene tabs that are not in front.
+    for (EditScene& editScene : GetEditorState()->mEditScenes)
+    {
+        purgeFrom(editScene.mUndoHistory);
+        purgeFrom(editScene.mUndoFuture);
+    }
+
     // Drop an in-flight group if it's accumulating actions for this plugin.
     // Safer to discard the partial group than to leak children pointing into
     // a DLL that's about to be FreeLibrary'd.
@@ -6689,6 +6780,57 @@ void ActionManager::ResetUndoRedo()
     GetEditorState()->ClearInspectHistory();
 }
 
+void ActionManager::StashUndoRedo(EditScene& editScene)
+{
+    DiscardStashedUndoRedo(editScene);
+    editScene.mUndoHistory.swap(mActionHistory);
+    editScene.mUndoFuture.swap(mActionFuture);
+    editScene.mUndoExiledNodes.swap(mExiledNodes);
+}
+
+void ActionManager::RestoreUndoRedo(EditScene& editScene)
+{
+    OCT_ASSERT(mActionHistory.empty() && mActionFuture.empty() && mExiledNodes.empty());
+    mActionHistory.swap(editScene.mUndoHistory);
+    mActionFuture.swap(editScene.mUndoFuture);
+    mExiledNodes.swap(editScene.mUndoExiledNodes);
+}
+
+void ActionManager::DiscardStashedUndoRedo(EditScene& editScene)
+{
+    for (Action* action : editScene.mUndoHistory)
+        delete action;
+    for (Action* action : editScene.mUndoFuture)
+        delete action;
+    editScene.mUndoHistory.clear();
+    editScene.mUndoFuture.clear();
+
+    for (int32_t i = (int32_t)editScene.mUndoExiledNodes.size() - 1; i >= 0; --i)
+    {
+        editScene.mUndoExiledNodes[i]->Destroy();
+    }
+    editScene.mUndoExiledNodes.clear();
+}
+
+void ActionManager::UndoRedoTo(int32_t historyCount)
+{
+    historyCount = glm::clamp(historyCount, 0, (int32_t)(mActionHistory.size() + mActionFuture.size()));
+    while ((int32_t)mActionHistory.size() > historyCount)
+    {
+        size_t before = mActionHistory.size();
+        Undo();
+        if (mActionHistory.size() == before)
+            break;
+    }
+    while ((int32_t)mActionHistory.size() < historyCount)
+    {
+        size_t before = mActionHistory.size();
+        Redo();
+        if (mActionHistory.size() == before)
+            break;
+    }
+}
+
 void ActionManager::ExileNode(NodePtr node)
 {
     OCT_ASSERT(std::find(mExiledNodes.begin(), mExiledNodes.end(), node) == mExiledNodes.end());
@@ -7110,6 +7252,9 @@ void ActionManager::OpenProject(const char* path)
         // thousands of files). Begin pumps the modal twice so it's fully
         // visible before any work starts; LoadProject and DiscoverDirectory
         // call EditorProgress::Step at safe checkpoints so the bar animates.
+        // Leaving the current project in the normal way: its recovery copies are done with.
+        Autosave::OnProjectClosing();
+
         std::string label = std::string("Opening: ") + pathStr;
         EditorProgress::Begin("Opening Project", label.c_str());
 
@@ -7211,21 +7356,44 @@ void ActionManager::OpenProject(const char* path)
         }
 
         EditorProgress::End();
+
+        Autosave::OnProjectOpened();
     }
 }
 
-void ActionManager::RequestOpenProject(const char* path)
+void ActionManager::RequestOpenProject(const char* path, bool confirmUnsaved)
 {
     EditorState* es = GetEditorState();
     if (es->mOpenProjectAtEndOfFrame || EditorProgress::IsActive())
         return;
+
+    if (confirmUnsaved && EditorHasUnsavedWork())
+    {
+        std::string pending = path ? path : "";
+        EditorGuardUnsaved("opening another project", [pending]()
+        {
+            ActionManager::Get()->RequestOpenProject(pending.empty() ? nullptr : pending.c_str(), false);
+        });
+        return;
+    }
+
     es->mPendingOpenProjectPath = path ? path : "";
     es->mOpenProjectAtEndOfFrame = true;
 }
 
-void ActionManager::RequestCloseProject()
+void ActionManager::RequestCloseProject(bool confirmUnsaved)
 {
     EditorState* es = GetEditorState();
+
+    if (confirmUnsaved && EditorHasUnsavedWork())
+    {
+        EditorGuardUnsaved("closing the project", []()
+        {
+            ActionManager::Get()->RequestCloseProject(false);
+        });
+        return;
+    }
+
     // Don't pile up on top of an already-pending open or another close; the
     // progress modal coalesces these into one round-trip.
     if (es->mOpenProjectAtEndOfFrame || es->mCloseProjectAtEndOfFrame ||
@@ -7312,6 +7480,8 @@ void ActionManager::CloseProject()
     }
 
     LogDebug("CloseProject: closing '%s'.", GetEngineState()->mProjectName.c_str());
+
+    Autosave::OnProjectClosing();
 
     EditorProgress::Begin("Closing Project", "Tearing down...");
     ::CloseProject(/*unloadNativeAddons*/ true);
@@ -7818,6 +7988,14 @@ void ActionManager::RequestResaveAllAssets()
     if (es->mResaveAllAtEndOfFrame || EditorProgress::IsActive())
         return;
     es->mResaveAllAtEndOfFrame = true;
+}
+
+void ActionManager::RequestSaveAllDirty()
+{
+    EditorState* es = GetEditorState();
+    if (es->mSaveAllDirtyAtEndOfFrame || EditorProgress::IsActive())
+        return;
+    es->mSaveAllDirtyAtEndOfFrame = true;
 }
 
 void ActionManager::RequestBakeOcclusion()
@@ -11753,6 +11931,96 @@ void ActionManager::ResaveAllAssets()
     EditorProgress::End();
 }
 
+void ActionManager::SaveAllDirty()
+{
+    int32_t scriptsSaved = 0;
+    int32_t scriptsLeft = GetScriptEditorWindow()->SaveAllUnsaved(&scriptsSaved);
+
+    std::vector<AssetStub*> dirty = AssetManager::Get()->GatherDirtyAssets();
+
+    if (!dirty.empty())
+    {
+        EditorProgress::Begin("Save All", "Preparing...");
+        const int total = (int)dirty.size();
+        for (int i = 0; i < total; ++i)
+        {
+            std::string label = std::string("Saving ") + dirty[i]->mName;
+            EditorProgress::Step(label.c_str(), i, total);
+            AssetManager::Get()->SaveAsset(*dirty[i]);
+
+            EditorUIHookManager* hookMgr = EditorUIHookManager::Get();
+            if (hookMgr != nullptr) hookMgr->FireOnAssetSaved(dirty[i]->mName.c_str());
+        }
+        EditorProgress::End();
+    }
+
+    LogDebug("Save All: %d assets, %d scripts.", (int)dirty.size(), scriptsSaved);
+    if (scriptsLeft > 0)
+    {
+        LogWarning("Save All: %d untitled script(s) need Save As in the Script Editor.", scriptsLeft);
+    }
+}
+
+// One folder per editor run, so everything deleted in a sitting is together.
+static const std::string& GetAssetTrashStamp()
+{
+    static std::string sStamp;
+    if (sStamp.empty())
+    {
+        time_t now = time(nullptr);
+        struct tm local = {};
+#if PLATFORM_WINDOWS
+        localtime_s(&local, &now);
+#else
+        localtime_r(&now, &local);
+#endif
+        char buffer[32];
+        strftime(buffer, sizeof(buffer), "%Y%m%d-%H%M%S", &local);
+        sStamp = buffer;
+    }
+    return sStamp;
+}
+
+// Moves a file or folder into <Project>/Intermediate/Trash/<stamp>/, keeping its
+// path under the project. Returns false when it could not be moved.
+static bool MoveToAssetTrash(const std::string& path)
+{
+    namespace fs = std::filesystem;
+
+    const std::string& projectDir = GetEngineState()->mProjectDirectory;
+    if (projectDir.empty())
+        return false;
+
+    std::error_code ec;
+    fs::path source = fs::path(path).lexically_normal();
+    if (!fs::exists(source, ec))
+        return false;
+
+    fs::path relative = source.lexically_relative(fs::path(projectDir).lexically_normal());
+    if (relative.empty() || *relative.begin() == "..")
+    {
+        relative = source.has_filename() ? source.filename() : source.parent_path().filename();
+    }
+
+    fs::path target = fs::path(projectDir) / "Intermediate" / "Trash" / GetAssetTrashStamp() / relative;
+    fs::create_directories(target.parent_path(), ec);
+    fs::remove_all(target, ec);
+
+    ec.clear();
+    fs::rename(source, target, ec);
+    if (ec)
+    {
+        // Another drive, or a file something still has open: copy, then remove.
+        ec.clear();
+        fs::copy(source, target, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+        if (ec)
+            return false;
+        fs::remove_all(source, ec);
+    }
+
+    return true;
+}
+
 void ActionManager::DeleteAsset(AssetStub* stub)
 {
     if (stub != nullptr)
@@ -11772,7 +12040,22 @@ void ActionManager::DeleteAsset(AssetStub* stub)
         std::string path = stub->mPath;
         std::string assetName = stub->mName;
         AssetManager::Get()->PurgeAsset(stub->mName.c_str());
-        SYS_RemoveFile(path.c_str());
+
+        const std::string metaPath = path + ".meta";
+        if (SYS_DoesFileExist(metaPath.c_str(), false))
+        {
+            MoveToAssetTrash(metaPath);
+        }
+
+        if (MoveToAssetTrash(path))
+        {
+            LogDebug("Deleted %s. A copy is in Intermediate/Trash/%s/.", assetName.c_str(), GetAssetTrashStamp().c_str());
+        }
+        else
+        {
+            LogWarning("Could not move %s to the project trash; it was deleted for good.", path.c_str());
+            SYS_RemoveFile(path.c_str());
+        }
 
         EditorUIHookManager* hookMgr = EditorUIHookManager::Get();
         if (hookMgr != nullptr) hookMgr->FireOnAssetDeleted(assetName.c_str());
@@ -11828,7 +12111,16 @@ void ActionManager::DeleteAssetDir(AssetDir* dir)
 
         std::string path = dir->mPath;
         dir->mParentDir->DeleteSubdirectory(dir->mName.c_str());
-        SYS_RemoveDirectory(path.c_str());
+
+        if (MoveToAssetTrash(path))
+        {
+            LogDebug("Deleted folder %s. A copy is in Intermediate/Trash/%s/.", path.c_str(), GetAssetTrashStamp().c_str());
+        }
+        else
+        {
+            LogWarning("Could not move %s to the project trash; it was deleted for good.", path.c_str());
+            SYS_RemoveDirectory(path.c_str());
+        }
     }
     else
     {

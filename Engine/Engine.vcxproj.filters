@@ -1727,6 +1727,9 @@
     <ClCompile Include="Source\Editor\Packaging\PackagingWindow.cpp">
       <Filter>Source Files\Editor</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Editor\Packaging\DeploymentView.cpp">
+      <Filter>Source Files\Editor</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Editor\OcclusionBake\OcclusionBaker.cpp">
       <Filter>Source Files\Editor\OcclusionBake</Filter>
     </ClCompile>
@@ -1842,6 +1845,9 @@
       <Filter>Source Files\Editor</Filter>
     </ClCompile>
     <ClCompile Include="Source\Editor\SceneTools\SceneDiff.cpp">
+      <Filter>Source Files\Editor\SceneTools</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\SceneTools\Autosave.cpp">
       <Filter>Source Files\Editor\SceneTools</Filter>
     </ClCompile>
     <ClCompile Include="Source\Editor\AssetInsight\AssetGrid.cpp">
@@ -3453,6 +3459,9 @@
     <ClInclude Include="Source\Editor\Packaging\PackagingWindow.h">
       <Filter>Source Files\Editor</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Editor\Packaging\DeploymentView.h">
+      <Filter>Source Files\Editor</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Editor\OcclusionBake\OcclusionBaker.h">
       <Filter>Source Files\Editor\OcclusionBake</Filter>
     </ClInclude>
@@ -3595,6 +3604,9 @@
       <Filter>Source Files\Editor\SceneTools</Filter>
     </ClInclude>
     <ClInclude Include="Source\Editor\SceneTools\SceneDiff.h">
+      <Filter>Source Files\Editor\SceneTools</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Editor\SceneTools\Autosave.h">
       <Filter>Source Files\Editor\SceneTools</Filter>
     </ClInclude>
     <ClInclude Include="Source\Editor\AssetInsight\AssetGrid.h">

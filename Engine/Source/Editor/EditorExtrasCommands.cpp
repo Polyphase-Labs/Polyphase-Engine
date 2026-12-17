@@ -151,6 +151,7 @@ void RegisterPaletteCommands()
     palette->AddCommand("Toggle Panel: Find in Scene", "Panels", []() { TogglePanel(Panel::SceneSearch); });
     palette->AddCommand("Toggle Panel: Asset Grid", "Panels", []() { TogglePanel(Panel::AssetGrid); });
     palette->AddCommand("Toggle Panel: Scene Changes", "Panels", []() { TogglePanel(Panel::SceneDiff); });
+    palette->AddCommand("Toggle Panel: Undo History", "Panels", []() { TogglePanel(Panel::UndoHistory); });
     palette->AddCommand("Script: Toggle Bookmark at Cursor", "Script", []() { ToggleScriptBookmark(); }, Shortcut(EditorAction::Script_ToggleBookmark));
     palette->AddCommand("Script: Next Bookmark", "Script", []() { NextScriptBookmark(); }, Shortcut(EditorAction::Script_NextBookmark));
     static const char* kPreviewTargets[] = { "Desktop", "GameCube", "Wii", "3DS", "PSP" };

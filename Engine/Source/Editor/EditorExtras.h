@@ -22,6 +22,7 @@ namespace EditorExtras
         SceneSearch,
         AssetGrid,
         SceneDiff,
+        UndoHistory,
     };
 
     void TogglePanel(Panel panel);

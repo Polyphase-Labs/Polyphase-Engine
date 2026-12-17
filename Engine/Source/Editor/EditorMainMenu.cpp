@@ -445,6 +445,12 @@ static void DrawFileMenu(bool& openSaveSceneAsModal)
             openSaveSceneAsModal = true;
             EditorImgui_ResetSaveSceneAsBuffer();
         }
+        if (ImGui::MenuItem("Save All", MenuShortcut(EditorAction::File_SaveAllAssets).c_str(), false, EditorHasUnsavedWork()))
+        {
+            am->RequestSaveAllDirty();
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Save every asset, open scene and script that has unsaved changes");
         if (ImGui::MenuItem("Recapture All Scenes"))
             am->RecaptureAndSaveAllScenes();
         ImGui::EndMenu();

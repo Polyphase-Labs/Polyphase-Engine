@@ -3,6 +3,7 @@
 #include "PreferencesWindow.h"
 #include "PreferencesManager.h"
 #include "PreferencesModule.h"
+#include "General/GeneralModule.h"
 #include "Editor/EditorUIHookManager.h"
 
 #include "imgui.h"
@@ -106,6 +107,13 @@ void PreferencesWindow::Draw()
     // Handle window close via X button
     if (!mIsOpen)
     {
+        GeneralModule* general = static_cast<GeneralModule*>(manager->FindModule("General"));
+        if (!mPendingClose && general != nullptr && general->GetAutoSave())
+        {
+            manager->SaveAllSettings();
+            EditorUIHookManager* hookMgr = EditorUIHookManager::Get();
+            if (hookMgr != nullptr) hookMgr->SaveAddonPreferences();
+        }
         mSelectedModule = nullptr;
     }
 }

@@ -23,6 +23,11 @@ public:
     // sizeRatio = new text scale / old text scale.
     void OnEditorFontsRebuilt(float sizeRatio);
     bool HasUnsavedChanges() const;
+    // Display names of the files with unsaved edits, untitled ones included.
+    std::vector<std::string> GetUnsavedFiles() const;
+    // Saves every edited file that has a path. Returns how many untitled ones
+    // were left, since those need Save As.
+    int32_t SaveAllUnsaved(int32_t* outSaved = nullptr);
 
     // Toolbar actions
     void DoNew();

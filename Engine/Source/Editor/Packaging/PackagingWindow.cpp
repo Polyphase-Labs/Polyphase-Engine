@@ -1,6 +1,7 @@
 #if EDITOR
 
 #include "PackagingWindow.h"
+#include "DeploymentView.h"
 #include "EditorWidgets.h"
 #include "EditorImgui.h"
 #include "PackagingSettings.h"
@@ -19,6 +20,7 @@ BuildProfile* sActiveProfileForOptionsTrampoline = nullptr;
 #include "Preferences/Packaging/DockerModule.h"
 #include "Preferences/External/ExternalModule.h"
 #include "ActionManager.h"
+#include "EditorUtils.h"
 
 #include "Engine.h"
 #include "Log.h"
@@ -73,6 +75,52 @@ static std::mutex sValidateCacheMutex;
 // disappear in real time — a generous TTL keeps the tooltip responsive without
 // papering over a real env change forever.
 constexpr double kValidateTTLSeconds = 60.0;
+
+// Reads a target's cached Validate() result, starting a background check when
+// there is none yet or it has gone stale. The lock window is tiny: the validate
+// call itself runs on a detached thread, so a slow or hung addon can never
+// block the editor's main thread.
+static ValidateCacheEntry RefreshTargetValidation(const RegisteredBuildTarget& t)
+{
+    auto validateFn = t.mDesc.Validate;
+    const std::string targetId = t.mTargetId;
+    const double now = ImGui::GetTime();
+
+    ValidateCacheEntry snapshot;
+    bool kickOff = false;
+    {
+        std::lock_guard<std::mutex> lock(sValidateCacheMutex);
+        auto& entry = sValidateCache[targetId];
+        const bool resolved = (entry.state == ValidateCacheEntry::kOk ||
+                               entry.state == ValidateCacheEntry::kFailed);
+        const bool stale = (entry.state == ValidateCacheEntry::kIdle) ||
+                           (resolved && (now - entry.lastCheckedTime) > kValidateTTLSeconds);
+        if (stale && validateFn != nullptr)
+        {
+            entry.state = ValidateCacheEntry::kPending;
+            entry.lastCheckedTime = now;
+            kickOff = true;
+        }
+        snapshot = entry;
+    }
+
+    if (kickOff)
+    {
+        // lastCheckedTime was stamped above, so the TTL clock starts now, not when
+        // the call eventually returns. ImGui is main-thread-only: not touched here.
+        std::thread([targetId, validateFn]() {
+            char reason[256] = {0};
+            const int32_t ok = validateFn(reason, sizeof(reason));
+            std::lock_guard<std::mutex> lock(sValidateCacheMutex);
+            auto& e = sValidateCache[targetId];
+            e.state = (ok != 0) ? ValidateCacheEntry::kOk
+                                : ValidateCacheEntry::kFailed;
+            e.reason = reason;
+        }).detach();
+    }
+
+    return snapshot;
+}
 
 namespace
 {
@@ -193,7 +241,8 @@ void PackagingWindow::Draw()
     {
         // Calculate layout dimensions
         float listWidth = 180.0f;
-        float buttonHeight = 40.0f;
+        // Two rows: the build buttons, then the deployment row under them.
+        float buttonHeight = 40.0f + ImGui::GetFrameHeightWithSpacing();
         float contentHeight = ImGui::GetContentRegionAvail().y - buttonHeight - 16.0f;
         float settingsWidth = ImGui::GetContentRegionAvail().x - listWidth - 8.0f;
 
@@ -220,6 +269,7 @@ void PackagingWindow::Draw()
     Draw3dsLinkWarningPopup();
     DrawWiiloadWarningPopup();
     DrawBuildOutputModal();
+    GetDeploymentView()->Draw();
 
     // Handle window close
     if (!mIsOpen)
@@ -496,52 +546,7 @@ void PackagingWindow::DrawProfileSettings()
                 }
                 if (ImGui::IsItemHovered())
                 {
-                    // Snapshot cache state under the lock and decide whether to
-                    // kick off a background revalidation. Keep the lock window
-                    // tiny — the validate call itself runs outside the lock,
-                    // on a detached thread, so a slow/hung addon can never
-                    // block the editor's main thread.
-                    auto validateFn = t.mDesc.Validate;
-                    const std::string targetId = t.mTargetId;
-                    const double now = ImGui::GetTime();
-
-                    ValidateCacheEntry snapshot;
-                    bool kickOff = false;
-                    {
-                        std::lock_guard<std::mutex> lock(sValidateCacheMutex);
-                        auto& entry = sValidateCache[targetId];
-                        const bool resolved = (entry.state == ValidateCacheEntry::kOk ||
-                                               entry.state == ValidateCacheEntry::kFailed);
-                        const bool stale = (entry.state == ValidateCacheEntry::kIdle) ||
-                                           (resolved && (now - entry.lastCheckedTime) > kValidateTTLSeconds);
-                        if (stale && validateFn != nullptr)
-                        {
-                            entry.state = ValidateCacheEntry::kPending;
-                            entry.lastCheckedTime = now;
-                            kickOff = true;
-                        }
-                        snapshot = entry;
-                    }
-
-                    if (kickOff)
-                    {
-                        // Background thread does the actual Validate call (which
-                        // may block on a subprocess for many seconds) and writes
-                        // the result back under the cache mutex. lastCheckedTime
-                        // was already stamped on kickoff above so the TTL clock
-                        // starts now, not when the call eventually returns.
-                        // Don't touch ImGui from this thread — ImGui APIs are
-                        // main-thread-only.
-                        std::thread([targetId, validateFn]() {
-                            char reason[256] = {0};
-                            const int32_t ok = validateFn(reason, sizeof(reason));
-                            std::lock_guard<std::mutex> lock(sValidateCacheMutex);
-                            auto& e = sValidateCache[targetId];
-                            e.state = (ok != 0) ? ValidateCacheEntry::kOk
-                                                : ValidateCacheEntry::kFailed;
-                            e.reason = reason;
-                        }).detach();
-                    }
+                    const ValidateCacheEntry snapshot = RefreshTargetValidation(t);
 
                     if (snapshot.state == ValidateCacheEntry::kPending)
                     {
@@ -561,6 +566,31 @@ void PackagingWindow::DrawProfileSettings()
             ImGui::Spacing();
         }
         ImGui::EndCombo();
+    }
+
+    // Say so before the build, not after it fails: is the toolchain there?
+    if (activeTarget != nullptr)
+    {
+        std::string missing;
+        if (activeTarget->mDesc.Validate != nullptr)
+        {
+            const ValidateCacheEntry validation = RefreshTargetValidation(*activeTarget);
+            if (validation.state == ValidateCacheEntry::kFailed)
+                missing = validation.reason.empty() ? std::string("its toolchain was not found") : validation.reason;
+        }
+        else if (!profile->mUseDocker &&
+                 (profile->mTargetPlatform == Platform::GameCube || profile->mTargetPlatform == Platform::Wii || profile->mTargetPlatform == Platform::N3DS) &&
+                 GetDevkitproPath().empty())
+        {
+            missing = "devkitPro was not found. Install it, or tick Use Docker below";
+        }
+
+        if (!missing.empty())
+        {
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "This target cannot build yet: %s.", missing.c_str());
+            ImGui::PopTextWrapPos();
+        }
     }
 
     // Show a warning row if the active id no longer resolves (addon uninstalled).
@@ -902,7 +932,7 @@ void PackagingWindow::DrawProfileSettings()
             changed = true;
         }
     }
-    ImGui::TextDisabled("Leave empty for default: Packaged/{Platform}/");
+    ImGui::TextDisabled("Leave empty to build into Packaged/{Platform}/ only. When set, the finished build is also copied here.");
 
     ImGui::Spacing();
 
@@ -1160,6 +1190,39 @@ void PackagingWindow::DrawBuildButtons()
     {
         ImGui::SameLine();
         ImGui::TextDisabled("Building...");
+    }
+
+    // Second row: what the build produced and where it has to go.
+    if (profile != nullptr)
+    {
+        if (ImGui::Button("View Deployment File Structure"))
+        {
+            GetDeploymentView()->Open(*profile);
+        }
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("Which files to copy to the device or SD card for this profile,\nwhich are already inside the executable, and where they go.");
+        }
+
+        ImGui::SameLine();
+        const std::string packagedDir = ActionManager::Get()->GetPackagedDir(profile->mTargetId, profile->mTargetPlatform);
+        const bool built = DoesDirExist(packagedDir.c_str());
+        ImGui::BeginDisabled(!built);
+        if (ImGui::Button("Open Output Folder"))
+        {
+            SYS_ExplorerOpenDirectory(packagedDir);
+        }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        {
+            ImGui::SetTooltip(built ? "%s" : "Not built yet: %s", packagedDir.c_str());
+        }
+
+        if (!ActionManager::Get()->GetLastBuildSummary().empty())
+        {
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", ActionManager::Get()->GetLastBuildSummary().c_str());
+        }
     }
 
     // Build All queue status row. Shown only while the queue is active or
@@ -1636,6 +1699,7 @@ void PackagingWindow::ExecuteLocalBuild(const BuildProfile& profile, bool runAft
         am->GetBuildState().mRunAfterBuild = runAfterBuild;
         am->GetBuildState().mRunOnDevice = runOnDevice;
         am->GetBuildState().mOpenDirectoryOnFinish = profile.mOpenDirectoryOnFinish;
+        am->GetBuildState().mOutputCopyDir = profile.mOutputDirectory;
         // Hand the active profile's per-target options to the build so addon
         // build-target callbacks can read them via ctx->GetProfileSetting.
         am->GetBuildState().mTargetOptions = profile.mTargetOptions;

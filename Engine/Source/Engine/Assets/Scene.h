@@ -62,6 +62,12 @@ public:
     virtual const char* GetTypeName() override;
 
     void Capture(Node* root, Platform platform = Platform::Count);
+
+#if EDITOR
+    // Writes this scene as `root` is now, without changing what the asset holds
+    // or its unsaved flag. Used for autosave copies.
+    void SaveSnapshot(Stream& stream, Node* root);
+#endif
     NodePtr Instantiate();
 
     template<typename T>

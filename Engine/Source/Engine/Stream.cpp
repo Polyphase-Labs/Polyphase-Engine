@@ -15,6 +15,11 @@
 #include <string.h>
 #include <unordered_set>
 
+#if EDITOR
+#include <filesystem>
+#include <string>
+#endif
+
 #define ACQUIRE_FILE_DIRECTLY 1
 
 // Track UUIDs we've already warned about to reduce log spam
@@ -252,6 +257,38 @@ bool Stream::DecodeObfuscatedData(const char* path)
 
 bool Stream::WriteFile(const char* path)
 {
+#if EDITOR
+    // Written beside the target and renamed over it, so a crash or a full disk
+    // part-way through leaves the old file whole instead of a truncated one.
+    {
+        const std::string tempPath = std::string(path) + ".tmp";
+        FILE* tempFile = fopen(tempPath.c_str(), "wb");
+
+        if (tempFile != nullptr)
+        {
+            bool written = (mSize == 0) || (fwrite(mData, mSize, 1, tempFile) == 1);
+            written = (fclose(tempFile) == 0) && written;
+
+            if (!written)
+            {
+                remove(tempPath.c_str());
+                LogError("Failed to write %s (disk full?). The existing file was left as it was.", path);
+                return false;
+            }
+
+            std::error_code ec;
+            std::filesystem::rename(tempPath, path, ec);
+            if (!ec)
+            {
+                return true;
+            }
+
+            // Could not replace the target that way; write it in place below.
+            remove(tempPath.c_str());
+        }
+    }
+#endif
+
     bool success = false;
     FILE* file = fopen(path, "wb");
 

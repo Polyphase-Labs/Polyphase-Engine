@@ -379,20 +379,76 @@ void ScriptEditorWindow::OpenFile(const std::string& filePath)
     LogDebug("Script Editor opened: %s", filePath.c_str());
 }
 
+static void SyncUIDocumentAfterSave(const fs::path& filePath);
+
+static bool IsUntitledScriptBuffer(const ZepBuffer& buffer)
+{
+    fs::path filePath = buffer.GetFilePath();
+    return filePath.empty() || filePath.filename().string().find("Untitled_") == 0;
+}
+
+// Zep keeps buffers of its own (the command line, search results). Only
+// buffers shown as files count as the user's work.
+static bool IsUnsavedScriptBuffer(const ZepBuffer& buffer)
+{
+    if (!buffer.HasFileFlags(FileFlags::Dirty))
+        return false;
+    if (buffer.HasFileFlags(FileFlags::Locked) || buffer.HasFileFlags(FileFlags::ReadOnly))
+        return false;
+    return !buffer.GetName().empty();
+}
+
 bool ScriptEditorWindow::HasUnsavedChanges() const
 {
-    if (!mInitialized)
-        return false;
+    return !GetUnsavedFiles().empty();
+}
+
+std::vector<std::string> ScriptEditorWindow::GetUnsavedFiles() const
+{
+    std::vector<std::string> files;
+    if (!mInitialized || !mEditor)
+        return files;
 
     ZepEditor_ImGui* zep = AsZep(mEditor);
     for (auto& buf : zep->GetBuffers())
     {
-        if (buf->HasFileFlags(FileFlags::Dirty))
+        if (IsUnsavedScriptBuffer(*buf))
         {
-            return true;
+            files.push_back(buf->GetName());
         }
     }
-    return false;
+    return files;
+}
+
+int32_t ScriptEditorWindow::SaveAllUnsaved(int32_t* outSaved)
+{
+    int32_t saved = 0;
+    int32_t left = 0;
+
+    if (mInitialized && mEditor)
+    {
+        ZepEditor_ImGui* zep = AsZep(mEditor);
+        for (auto& buf : zep->GetBuffers())
+        {
+            if (!IsUnsavedScriptBuffer(*buf))
+                continue;
+
+            if (IsUntitledScriptBuffer(*buf))
+            {
+                ++left;
+                continue;
+            }
+
+            fs::path filePath = buf->GetFilePath();
+            zep->SaveBuffer(*buf);
+            SyncUIDocumentAfterSave(filePath);
+            ++saved;
+        }
+    }
+
+    if (outSaved != nullptr)
+        *outSaved = saved;
+    return left;
 }
 
 void ScriptEditorWindow::DoNew()
@@ -464,7 +520,7 @@ static void SyncUIDocumentAfterSave(const fs::path& filePath)
 
 void ScriptEditorWindow::DoSave()
 {
-    if (!mInitialized)
+    if (!mInitialized || !mEditor)
         return;
 
     ZepEditor_ImGui* zep = AsZep(mEditor);
@@ -488,7 +544,7 @@ void ScriptEditorWindow::DoSave()
 
 void ScriptEditorWindow::DoSaveAs()
 {
-    if (!mInitialized)
+    if (!mInitialized || !mEditor)
         return;
 
     ZepEditor_ImGui* zep = AsZep(mEditor);
@@ -508,7 +564,7 @@ void ScriptEditorWindow::DoSaveAs()
 
 void ScriptEditorWindow::DoCloseCurrentBuffer()
 {
-    if (!mInitialized)
+    if (!mInitialized || !mEditor)
         return;
 
     ZepEditor_ImGui* zep = AsZep(mEditor);

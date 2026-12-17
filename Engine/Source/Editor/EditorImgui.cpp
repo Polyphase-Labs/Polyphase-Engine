@@ -123,6 +123,7 @@
 #include "LuaDebugger/LuaDebuggerPanel.h"
 #include "LuaDebugger/LuaDebugger.h"
 #include "ScriptEditor/ScriptEditorWindow.h"
+#include "AssetInsight/AssetDatabase.h"
 #include "ThemeEditor/ThemeEditorWindow.h"
 #include "Preferences/Appearance/Theme/CssThemeParser.h"
 #include "Timeline/TimelinePanel.h"
@@ -373,8 +374,21 @@ static SceneImportOptions sSceneImportOptions;
 static SceneImportOptions sReimportSceneOptions;
 static CameraImportOptions sCameraImportOptions;
 
-static std::vector<AssetStub*> sUnsavedAssets;
-static std::vector<bool> sUnsavedAssetsSelected;
+struct UnsavedRow
+{
+    std::string mName;
+    std::string mLabel;
+    ImVec4 mColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
+    bool mScript = false;
+    bool mSelected = false;
+};
+
+static std::vector<UnsavedRow> sUnsavedRows;
+static std::string sUnsavedReason;
+// Work that cannot be saved from the prompt: scenes and scripts with no file yet.
+static std::string sUnsavedLost;
+static std::function<void()> sUnsavedThen;
+static std::function<void()> sUnsavedCancel;
 static bool sUnsavedModalActive = false;
 
 static std::vector<std::string> sSceneList;
@@ -1138,15 +1152,164 @@ void EditorSetFileBrowserDir(const std::string& dir)
     sFileBrowserCurDir = dir;
 }
 
-void EditorShowUnsavedAssetsModal(const std::vector<AssetStub*>& unsavedStubs)
+static bool IsUnsavedNewScene(int32_t index)
 {
-    if (!sUnsavedModalActive)
+    EditorState* es = GetEditorState();
+    if (index < 0 || index >= (int32_t)es->mEditScenes.size())
+        return false;
+
+    const EditScene& editScene = es->mEditScenes[index];
+    if (editScene.mSceneAsset != nullptr)
+        return false;
+
+    // The active scene's tree is in the world, not in the EditScene entry.
+    Node* root = (index == es->mEditSceneIndex) ? GetWorld(0)->GetRootNode() : editScene.mRootNode.Get();
+    return root != nullptr;
+}
+
+static void AddUnsavedAssetRow(AssetStub* stub)
+{
+    if (stub == nullptr || stub->mAsset == nullptr)
+        return;
+
+    UnsavedRow row;
+    row.mName = stub->mName;
+    row.mLabel = stub->mAsset->GetName();
+    glm::vec4 color = AssetManager::Get()->GetEditorAssetColor(stub->mType);
+    row.mColor = ImVec4(color.r, color.g, color.b, color.a);
+    sUnsavedRows.push_back(row);
+}
+
+static void SetUnsavedLostText(int32_t newScenes, int32_t untitledScripts)
+{
+    sUnsavedLost.clear();
+    if (newScenes == 0 && untitledScripts == 0)
+        return;
+
+    if (newScenes > 0)
     {
-        sUnsavedModalActive = true;
-        sUnsavedAssets = unsavedStubs;
-        sUnsavedAssetsSelected.clear();
-        sUnsavedAssetsSelected.resize(sUnsavedAssets.size());
+        sUnsavedLost += std::to_string(newScenes) + (newScenes == 1 ? " new scene" : " new scenes");
     }
+    if (untitledScripts > 0)
+    {
+        if (!sUnsavedLost.empty())
+            sUnsavedLost += " and ";
+        sUnsavedLost += std::to_string(untitledScripts) + (untitledScripts == 1 ? " untitled script" : " untitled scripts");
+    }
+    sUnsavedLost += (newScenes + untitledScripts == 1) ? " has" : " have";
+    sUnsavedLost += " never been saved and will be lost. Cancel, then use Save Scene As or the Script Editor's Save As to keep the work.";
+}
+
+static void GatherUnsavedWork(std::vector<AssetStub*>& outAssets, std::vector<std::string>& outScripts, int32_t& outNewScenes)
+{
+    outAssets = AssetManager::Get()->GatherDirtyAssets();
+    outScripts = GetScriptEditorWindow()->GetUnsavedFiles();
+    outNewScenes = 0;
+
+    if (!GetEditorState()->mPlayInEditor)
+    {
+        for (int32_t i = 0; i < (int32_t)GetEditorState()->mEditScenes.size(); ++i)
+        {
+            if (IsUnsavedNewScene(i))
+                ++outNewScenes;
+        }
+    }
+}
+
+bool EditorHasUnsavedWork()
+{
+    std::vector<AssetStub*> assets;
+    std::vector<std::string> scripts;
+    int32_t newScenes = 0;
+    GatherUnsavedWork(assets, scripts, newScenes);
+    return !assets.empty() || !scripts.empty() || newScenes > 0;
+}
+
+void EditorGuardUnsaved(const char* reason, std::function<void()> then, std::function<void()> cancel)
+{
+    if (sUnsavedModalActive)
+        return;
+
+    std::vector<AssetStub*> assets;
+    std::vector<std::string> scripts;
+    int32_t newScenes = 0;
+    GatherUnsavedWork(assets, scripts, newScenes);
+
+    if (assets.empty() && scripts.empty() && newScenes == 0)
+    {
+        if (then)
+            then();
+        return;
+    }
+
+    sUnsavedRows.clear();
+    for (AssetStub* stub : assets)
+        AddUnsavedAssetRow(stub);
+
+    int32_t untitledScripts = 0;
+    for (const std::string& script : scripts)
+    {
+        if (script.find("Untitled_") == 0)
+        {
+            ++untitledScripts;
+            continue;
+        }
+
+        UnsavedRow row;
+        row.mName = script;
+        row.mLabel = script + "  (script)";
+        row.mScript = true;
+        sUnsavedRows.push_back(row);
+    }
+
+    SetUnsavedLostText(newScenes, untitledScripts);
+    sUnsavedReason = reason ? reason : "continuing";
+    sUnsavedThen = then;
+    sUnsavedCancel = cancel;
+    sUnsavedModalActive = true;
+}
+
+void EditorCloseSceneTab(int32_t index)
+{
+    EditorState* es = GetEditorState();
+    if (sUnsavedModalActive || index < 0 || index >= (int32_t)es->mEditScenes.size())
+        return;
+
+    Scene* scene = es->mEditScenes[index].mSceneAsset.Get<Scene>();
+    const bool dirty = (scene != nullptr && scene->GetDirtyFlag());
+    const bool newScene = IsUnsavedNewScene(index);
+
+    if (!dirty && !newScene)
+    {
+        es->CloseEditScene(index);
+        return;
+    }
+
+    sUnsavedRows.clear();
+    std::string sceneName;
+    if (dirty)
+    {
+        sceneName = scene->GetName();
+        AddUnsavedAssetRow(AssetManager::Get()->GetAssetStub(sceneName));
+    }
+
+    SetUnsavedLostText(newScene ? 1 : 0, 0);
+    sUnsavedReason = "closing " + (dirty ? sceneName : std::string("this scene"));
+    sUnsavedCancel = nullptr;
+    sUnsavedThen = [index, sceneName]()
+    {
+        EditorState* state = GetEditorState();
+        if (index >= (int32_t)state->mEditScenes.size())
+            return;
+
+        state->CloseEditScene(index);
+
+        // Closed without saving: the asset in memory is what is on disk again.
+        AssetStub* closed = sceneName.empty() ? nullptr : AssetManager::Get()->GetAssetStub(sceneName);
+        if (closed != nullptr && closed->mAsset != nullptr)
+            closed->mAsset->ClearDirtyFlag();
+    };
+    sUnsavedModalActive = true;
 }
 
 static void DrawFileBrowserContextPopup(FileBrowserDirEntry* entry)
@@ -1526,6 +1689,44 @@ static void DrawFileBrowser()
     }
 }
 
+static void CloseUnsavedModal(bool proceed)
+{
+    std::function<void()> callback = proceed ? sUnsavedThen : sUnsavedCancel;
+    sUnsavedThen = nullptr;
+    sUnsavedCancel = nullptr;
+    sUnsavedModalActive = false;
+    ImGui::CloseCurrentPopup();
+
+    if (callback)
+        callback();
+}
+
+static void SaveUnsavedRows(bool selectedOnly)
+{
+    bool saveScripts = false;
+
+    for (uint32_t i = 0; i < sUnsavedRows.size(); ++i)
+    {
+        UnsavedRow& row = sUnsavedRows[i];
+        if (selectedOnly && !row.mSelected)
+            continue;
+
+        if (row.mScript)
+        {
+            saveScripts = true;
+            continue;
+        }
+
+        AssetStub* stub = AssetManager::Get()->GetAssetStub(row.mName);
+        if (stub != nullptr)
+            AssetManager::Get()->SaveAsset(*stub);
+    }
+
+    // Script files save as a set: the editor has no save for one buffer that is not in front.
+    if (saveScripts)
+        GetScriptEditorWindow()->SaveAllUnsaved();
+}
+
 static void DrawUnsavedCheck()
 {
     if (sUnsavedModalActive)
@@ -1533,104 +1734,256 @@ static void DrawUnsavedCheck()
         ImGui::OpenPopup("Unsaved Changes");
     }
 
-    // Center the modal
     if (ImGui::IsPopupOpen("Unsaved Changes"))
     {
         ImGuiIO& io = ImGui::GetIO();
         ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-        ImGui::SetNextWindowSize(ImVec2(400,300));
     }
 
     if (ImGui::BeginPopupModal("Unsaved Changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
     {
-        // Scrolling list
-        if (ImGui::BeginListBox("##UnsavedAssetListBox", ImVec2(390, 200)))
+        const float kWidth = 460.0f;
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + kWidth);
+
+        if (!sUnsavedRows.empty())
         {
-            for (uint32_t i = 0; i < sUnsavedAssets.size(); ++i)
+            ImGui::Text("Save changes before %s?", sUnsavedReason.c_str());
+
+            if (ImGui::BeginListBox("##UnsavedAssetListBox", ImVec2(kWidth, 200)))
             {
-                if (sUnsavedAssets[i] == nullptr ||
-                    sUnsavedAssets[i]->mAsset == nullptr)
+                for (uint32_t i = 0; i < sUnsavedRows.size(); ++i)
                 {
-                    continue;
+                    UnsavedRow& row = sUnsavedRows[i];
+                    ImGui::PushID((int)i);
+                    ImGui::PushStyleColor(ImGuiCol_Text, row.mColor);
+
+                    if (ImGui::Selectable(row.mLabel.c_str(), row.mSelected))
+                    {
+                        row.mSelected = !row.mSelected;
+                    }
+
+                    ImGui::PopStyleColor();
+                    ImGui::PopID();
                 }
-
-                glm::vec4 assetColor = AssetManager::Get()->GetEditorAssetColor(sUnsavedAssets[i]->mType);
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(assetColor.r, assetColor.g, assetColor.b, assetColor.a));
-
-                if (ImGui::Selectable(sUnsavedAssets[i]->mAsset->GetName().c_str(), sUnsavedAssetsSelected[i]))
-                {
-                    sUnsavedAssetsSelected[i] = !sUnsavedAssetsSelected[i];
-                }
-
-                ImGui::PopStyleColor();
+                ImGui::EndListBox();
             }
-            ImGui::EndListBox();
         }
 
-        bool closePopup = false;
-
-        if (ImGui::Button("Save All"))
+        if (!sUnsavedLost.empty())
         {
-            for (uint32_t i = 0; i < sUnsavedAssets.size(); ++i)
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.75f, 0.3f, 1.0f));
+            ImGui::TextUnformatted(sUnsavedLost.c_str());
+            ImGui::PopStyleColor();
+            ImGui::Spacing();
+        }
+
+        ImGui::PopTextWrapPos();
+
+        if (!sUnsavedRows.empty())
+        {
+            if (ImGui::Button("Save All"))
             {
-                if (sUnsavedAssets[i] != nullptr)
-                {
-                    AssetManager::Get()->SaveAsset(*sUnsavedAssets[i]);
-                }
+                SaveUnsavedRows(false);
+                CloseUnsavedModal(true);
             }
 
-            GetEditorState()->mShutdownUnsavedCheck = true;
-            GetEngineState()->mQuit = true;
-            closePopup = true;
-        }
+            ImGui::SameLine();
+            bool anySelected = false;
+            for (const UnsavedRow& row : sUnsavedRows)
+                anySelected |= row.mSelected;
 
-        ImGui::SameLine();
-        if (ImGui::Button("Save Selected"))
-        {
-            for (uint32_t i = 0; i < sUnsavedAssets.size(); ++i)
+            ImGui::BeginDisabled(!anySelected);
+            if (ImGui::Button("Save Selected"))
             {
-                if (sUnsavedAssets[i] != nullptr &&
-                    sUnsavedAssetsSelected[i])
-                {
-                    AssetManager::Get()->SaveAsset(*sUnsavedAssets[i]);
-                }
+                SaveUnsavedRows(true);
+                CloseUnsavedModal(true);
             }
-            GetEditorState()->mShutdownUnsavedCheck = true;
-            GetEngineState()->mQuit = true;
-            closePopup = true;
+            ImGui::EndDisabled();
+            ImGui::SameLine();
         }
 
-        ImGui::SameLine();
-        if (ImGui::Button("Don't Save"))
+        if (sUnsavedModalActive && ImGui::Button(sUnsavedRows.empty() ? "Discard" : "Don't Save"))
         {
-            GetEditorState()->mShutdownUnsavedCheck = true;
-            GetEngineState()->mQuit = true;
-            closePopup = true;
+            CloseUnsavedModal(true);
         }
 
-        ImGui::SameLine();
-        if (ImGui::Button("Cancel"))
+        if (sUnsavedModalActive)
         {
-            GetEditorState()->mShutdownUnsavedCheck = false;
-            GetEngineState()->mQuit = false;
-            closePopup = true;
-        }
-
-        if (IsKeyJustDown(POLYPHASE_KEY_ESCAPE))
-        {
-            GetEditorState()->mShutdownUnsavedCheck = false;
-            GetEngineState()->mQuit = false;
-            closePopup = true;
-        }
-
-        if (closePopup)
-        {
-            sUnsavedModalActive = false;
-            ImGui::CloseCurrentPopup();
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel") || IsKeyJustDown(POLYPHASE_KEY_ESCAPE))
+            {
+                CloseUnsavedModal(false);
+            }
         }
 
         ImGui::EndPopup();
     }
+}
+
+// ----------------------------------------------------------------------------
+// Delete assets: asks first, and says what still uses them.
+// ----------------------------------------------------------------------------
+
+static bool sDeleteModalActive = false;
+static std::vector<std::string> sDeleteAssetNames;
+static AssetDir* sDeleteAssetDir = nullptr;
+static std::string sDeleteDirName;
+
+void EditorRequestDeleteAssets(const std::vector<AssetStub*>& stubs, AssetDir* dir)
+{
+    if (sDeleteModalActive)
+        return;
+
+    sDeleteAssetNames.clear();
+    for (AssetStub* stub : stubs)
+    {
+        if (stub != nullptr && !stub->mEngineAsset)
+            sDeleteAssetNames.push_back(stub->mName);
+    }
+
+    sDeleteAssetDir = sDeleteAssetNames.empty() ? dir : nullptr;
+    sDeleteDirName = sDeleteAssetDir ? sDeleteAssetDir->mName : "";
+
+    if (sDeleteAssetNames.empty() && sDeleteAssetDir == nullptr)
+        return;
+
+    sDeleteModalActive = true;
+
+    AssetDatabase* database = AssetDatabase::Get();
+    if (!sDeleteAssetNames.empty() && !database->IsScanning())
+    {
+        database->RequestScan();
+    }
+}
+
+static void DrawDeleteAssetsCheck()
+{
+    if (sDeleteModalActive)
+    {
+        ImGui::OpenPopup("Delete Assets");
+    }
+
+    if (ImGui::IsPopupOpen("Delete Assets"))
+    {
+        ImGuiIO& io = ImGui::GetIO();
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    }
+
+    if (!ImGui::BeginPopupModal("Delete Assets", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
+        return;
+
+    const float kWidth = 460.0f;
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + kWidth);
+
+    if (sDeleteAssetDir != nullptr)
+    {
+        ImGui::Text("Delete the folder '%s' and everything in it?", sDeleteDirName.c_str());
+    }
+    else
+    {
+        if (sDeleteAssetNames.size() == 1)
+            ImGui::Text("Delete '%s'?", sDeleteAssetNames[0].c_str());
+        else
+            ImGui::Text("Delete %d assets?", (int)sDeleteAssetNames.size());
+
+        AssetDatabase* database = AssetDatabase::Get();
+        database->Update();
+
+        if (database->IsScanning())
+        {
+            ImGui::TextDisabled("Checking what uses %s... %d%%", sDeleteAssetNames.size() == 1 ? "it" : "them",
+                (int)(database->GetProgress() * 100.0f));
+        }
+        else if (database->HasData())
+        {
+            const std::vector<AssetRecord>& records = database->GetRecords();
+            std::vector<std::string> users;
+            int32_t scriptUses = 0;
+
+            for (const std::string& name : sDeleteAssetNames)
+            {
+                int32_t index = database->Find(AssetManager::Get()->GetAssetStub(name));
+                if (index < 0)
+                    continue;
+
+                scriptUses += (int32_t)records[index].mScripts.size();
+                for (int32_t userIndex : records[index].mUsedBy)
+                {
+                    const std::string& userName = records[userIndex].mName;
+                    bool alsoDeleted = std::find(sDeleteAssetNames.begin(), sDeleteAssetNames.end(), userName) != sDeleteAssetNames.end();
+                    if (!alsoDeleted && std::find(users.begin(), users.end(), userName) == users.end())
+                        users.push_back(userName);
+                }
+            }
+
+            if (users.empty() && scriptUses == 0)
+            {
+                ImGui::TextDisabled("Nothing in the project refers to %s.", sDeleteAssetNames.size() == 1 ? "it" : "them");
+            }
+            else
+            {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.75f, 0.3f, 1.0f));
+                if (!users.empty())
+                {
+                    std::string list;
+                    const size_t shown = users.size() < 6 ? users.size() : 6;
+                    for (size_t i = 0; i < shown; ++i)
+                    {
+                        if (i > 0) list += ", ";
+                        list += users[i];
+                    }
+                    if (users.size() > shown)
+                        list += " and " + std::to_string(users.size() - shown) + " more";
+                    ImGui::Text("Still used by %d asset%s: %s", (int)users.size(), users.size() == 1 ? "" : "s", list.c_str());
+                }
+                if (scriptUses > 0)
+                {
+                    ImGui::Text("Named in %d script%s.", scriptUses, scriptUses == 1 ? "" : "s");
+                }
+                ImGui::PopStyleColor();
+            }
+        }
+    }
+
+    ImGui::TextDisabled("The files are moved to Intermediate/Trash in the project folder, so this can be put back by hand.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+
+    bool close = false;
+
+    if (ImGui::Button("Delete"))
+    {
+        if (sDeleteAssetDir != nullptr)
+        {
+            ActionManager::Get()->DeleteAssetDir(sDeleteAssetDir);
+        }
+        else
+        {
+            for (const std::string& name : sDeleteAssetNames)
+            {
+                AssetStub* stub = AssetManager::Get()->GetAssetStub(name);
+                if (stub != nullptr)
+                    ActionManager::Get()->DeleteAsset(stub);
+            }
+        }
+        close = true;
+    }
+
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || IsKeyJustDown(POLYPHASE_KEY_ESCAPE))
+    {
+        close = true;
+    }
+
+    if (close)
+    {
+        sDeleteModalActive = false;
+        sDeleteAssetDir = nullptr;
+        sDeleteAssetNames.clear();
+        ImGui::CloseCurrentPopup();
+    }
+
+    ImGui::EndPopup();
 }
 
 // ----------------------------------------------------------------------------
@@ -6489,12 +6842,6 @@ static void DrawScenePanel()
                     else
                         am->EXE_DeleteNode(node);
                 }
-                if (!inSubScene &&
-                    node->As<StaticMesh3D>() &&
-                    ImGui::Selectable("Merge"))
-                {
-                    LogDebug("TODO: Implement Merge for static meshes.");
-                }
                 if (!inSubScene && ImGui::Selectable("Replace Selected With Asset", false, ImGuiSelectableFlags_DontClosePopups))
                 {
                     sReplaceAssetInput = "";
@@ -7679,31 +8026,12 @@ static bool DrawAssetsContextPopup(AssetStub* stub, AssetDir* dir)
         {
             if (stub)
             {
-                // Copy first -- DeleteAsset mutates the selection vector.
-                std::vector<AssetStub*> toDelete = GatherAssetActionStubs(stub);
-                for (AssetStub* s : toDelete)
-                {
-                    actMan->DeleteAsset(s);
-                }
-
-                // stub is freed -- don't let the rest of this function (or
-                // curDir, which may alias it indirectly) touch it.
-                stub = nullptr;
-                itemDeleted = true;
+                // Asked first; the delete itself happens from the confirm prompt.
+                EditorRequestDeleteAssets(GatherAssetActionStubs(stub), nullptr);
             }
             else if (dir)
             {
-                actMan->DeleteAssetDir(dir);
-
-                // dir (and its whole subtree) is freed. curDir was pointed at
-                // this same directory by the caller just before opening this
-                // popup, so it aliases dir here and must be scrubbed too.
-                if (curDir == dir)
-                {
-                    curDir = nullptr;
-                }
-                dir = nullptr;
-                itemDeleted = true;
+                EditorRequestDeleteAssets({}, dir);
             }
         }
 
@@ -9569,12 +9897,7 @@ static void DrawAssetBrowser(AssetDir* rootDir, const std::string& filterLower, 
                 const auto& selectedStubs = GetEditorState()->GetSelectedAssetStubs();
                 if (!selectedStubs.empty())
                 {
-                    // Copy the vector since deletion will modify it
-                    std::vector<AssetStub*> toDelete = selectedStubs;
-                    for (AssetStub* s : toDelete)
-                    {
-                        ActionManager::Get()->DeleteAsset(s);
-                    }
+                    EditorRequestDeleteAssets(selectedStubs, nullptr);
                 }
             }
 
@@ -12461,7 +12784,7 @@ static void DrawMainMenuBar()
 
                 if (!opened)
                 {
-                    GetEditorState()->CloseEditScene(n);
+                    EditorCloseSceneTab(n);
                 }
 
                 ImGui::PopID();
@@ -12506,6 +12829,37 @@ static void DrawMainMenuBar()
             float playBtnWidth = ImGui::CalcTextSize(playBtnLabel).x + style.FramePadding.x * 2.0f;
             float arrowBtnWidth = ImGui::CalcTextSize(ICON_DASHICONS_ARROW_DOWN).x + style.FramePadding.x * 2.0f;
             float playGroupWidth = inPie ? playBtnWidth : (playBtnWidth + arrowBtnWidth);
+
+            // While playing: Pause, Step, Eject and a speed menu sit left of Stop.
+            static const float kPlaySpeeds[] = { 0.1f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0f };
+            static bool sPlaySpeedChanged = false;
+            char speedLabel[32];
+            snprintf(speedLabel, sizeof(speedLabel), "%gx##PlaySpeed", GetTimeDilation());
+            const bool piePaused = inPie && GetEditorState()->IsPlayInEditorPaused();
+            const char* pauseLabel = piePaused ? ICON_MDI_PLAY "##PiePause" : ICON_MATERIAL_SYMBOLS_PAUSE "##PiePause";
+            const char* stepLabel = "Step##PieStep";
+            const char* ejectLabel = GetEditorState()->mEjected ? "Possess##PieEject" : "Eject##PieEject";
+            if (inPie)
+            {
+                auto width = [&](const char* label) { return ImGui::CalcTextSize(label, nullptr, true).x + style.FramePadding.x * 2.0f + spacing; };
+                playGroupWidth += width(pauseLabel) + width(stepLabel) + width(ejectLabel) + width(speedLabel);
+            }
+            else if (sPlaySpeedChanged)
+            {
+                // A speed picked for one play session does not carry into the next.
+                SetTimeDilation(1.0f);
+                sPlaySpeedChanged = false;
+            }
+
+            // Errors logged while the Debug Log is behind another tab.
+            GetDebugLogWindow()->Update();
+            const uint32_t unseenErrors = GetDebugLogWindow()->GetUnseenErrorCount();
+            char errorLabel[48];
+            snprintf(errorLabel, sizeof(errorLabel), ICON_DASHICONS_NO_ALT " %u##UnseenErrors", unseenErrors);
+            if (unseenErrors > 0)
+            {
+                playGroupWidth += ImGui::CalcTextSize(errorLabel, nullptr, true).x + style.FramePadding.x * 2.0f + spacing;
+            }
             // Five new shortcut buttons sit left of the Hammer: Preferences,
             // App Settings, PlayerInput Panel, Addons Manager, Build Profiles.
             // Each is one buttonSize wide with a spacing gap.
@@ -12562,7 +12916,67 @@ static void DrawMainMenuBar()
             }
             if (ImGui::IsItemHovered())
             {
-                ImGui::SetTooltip("Refresh Lua Scripts (Ctrl+R)");
+                ImGui::SetTooltip("Refresh Lua Scripts (%s)", EditorHotkeyMap::BindingToDisplayString(
+                    EditorHotkeyMap::Get()->GetBinding(EditorAction::Edit_ReloadScripts)).c_str());
+            }
+
+            if (unseenErrors > 0)
+            {
+                ImGui::SameLine();
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.5f, 0.5f, 1.0f));
+                if (ImGui::Button(errorLabel))
+                {
+                    ImGui::SetDockActive("EditorDock", ICON_STREAMLINE_LOG_SOLID "  Debug Log");
+                }
+                ImGui::PopStyleColor();
+                if (ImGui::IsItemHovered())
+                {
+                    ImGui::SetTooltip("%u error%s in the Debug Log. Click to show it.", unseenErrors, unseenErrors == 1 ? "" : "s");
+                }
+            }
+
+            if (inPie)
+            {
+                EditorState* playState = GetEditorState();
+
+                ImGui::SameLine();
+                if (ImGui::Button(pauseLabel))
+                {
+                    playState->SetPlayInEditorPaused(!piePaused);
+                }
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip(piePaused ? "Resume (Alt+P)" : "Pause (Alt+P)");
+
+                ImGui::SameLine();
+                ImGui::BeginDisabled(!piePaused);
+                if (ImGui::Button(stepLabel))
+                {
+                    FrameStep();
+                }
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip(piePaused ? "Advance one frame (F10)" : "Pause first, then step one frame at a time (F10)");
+
+                ImGui::SameLine();
+                if (ImGui::Button(ejectLabel))
+                {
+                    if (playState->mEjected)
+                        playState->InjectPlayInEditor();
+                    else
+                        playState->EjectPlayInEditor();
+                }
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip(playState->mEjected
+                        ? "Go back to the game's own camera and input (F8)"
+                        : "Leave the game running and fly the editor camera around it (F8)");
+
+                ImGui::SameLine();
+                if (ImGui::Button(speedLabel))
+                {
+                    ImGui::OpenPopup("PlaySpeedPopup");
+                }
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Game speed. Goes back to 1x when play stops.");
             }
 
             // Play/Stop button with target label
@@ -12618,7 +13032,28 @@ static void DrawMainMenuBar()
                 }
             }
 
+            if (inPie && ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("Stop (%s)", EditorHotkeyMap::BindingToDisplayString(
+                    EditorHotkeyMap::Get()->GetBinding(EditorAction::PIE_Stop)).c_str());
+            }
+
             ImGui::PopStyleColor();
+
+            if (ImGui::BeginPopup("PlaySpeedPopup"))
+            {
+                for (float speed : kPlaySpeeds)
+                {
+                    char speedItem[16];
+                    snprintf(speedItem, sizeof(speedItem), "%gx", speed);
+                    if (ImGui::Selectable(speedItem, GetTimeDilation() == speed))
+                    {
+                        SetTimeDilation(speed);
+                        sPlaySpeedChanged = (speed != 1.0f);
+                    }
+                }
+                ImGui::EndPopup();
+            }
 
             // Play target dropdown popup
             if (ImGui::BeginPopup("PlayTargetPopup"))
@@ -17196,6 +17631,7 @@ void EditorImguiDraw()
         DrawFileBrowser();
 
         DrawUnsavedCheck();
+        DrawDeleteAssetsCheck();
         DrawProjectUpgradeModal();
         DrawProgressModal();
         DrawOcclusionStaleToast();

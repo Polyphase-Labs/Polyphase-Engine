@@ -1048,6 +1048,8 @@
     <ClCompile Include="Source\Editor\SceneTools\SubSceneOverrides.cpp" />
     <ClCompile Include="Source\Editor\ScriptBookmarks.cpp" />
     <ClCompile Include="Source\Editor\SceneTools\SceneDiff.cpp" />
+    <ClCompile Include="Source\Editor\SceneTools\Autosave.cpp" />
+    <ClCompile Include="Source\Editor\Packaging\DeploymentView.cpp" />
     <ClCompile Include="Source\Editor\AssetInsight\AssetGrid.cpp" />
     <ClCompile Include="Source\Editor\AssetInsight\AssetThumbnails.cpp" />
     <ClCompile Include="Source\Editor\SceneTools\SceneSearch.cpp" />
@@ -1680,6 +1682,8 @@
     <ClInclude Include="Source\Editor\InputTester\InputTesterPanel.h" />
     <ClInclude Include="Source\Editor\SceneTools\SubSceneOverrides.h" />
     <ClInclude Include="Source\Editor\SceneTools\SceneDiff.h" />
+    <ClInclude Include="Source\Editor\SceneTools\Autosave.h" />
+    <ClInclude Include="Source\Editor\Packaging\DeploymentView.h" />
     <ClInclude Include="Source\Editor\AssetInsight\AssetGrid.h" />
     <ClInclude Include="Source\Editor\AssetInsight\AssetThumbnails.h" />
     <ClInclude Include="Source\Editor\SceneTools\SceneSearch.h" />

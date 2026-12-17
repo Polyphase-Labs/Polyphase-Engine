@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <vector>
+#include <functional>
 #include "imgui.h"
 #include "misc/cpp/imgui_stdlib.h"
 
@@ -57,7 +58,16 @@ bool EditorImguiIsViewportHovered();
 void EditorImguiGetViewportRect(float* outX, float* outY, float* outW, float* outH);
 void EditorOpenFileBrowser(FileBrowserCallbackFP callback, bool folderMode);
 void EditorSetFileBrowserDir(const std::string& dir);
-void EditorShowUnsavedAssetsModal(const std::vector<AssetStub*>& unsavedStubs);
+
+// True when an asset, an open scene or a script editor file has unsaved changes.
+bool EditorHasUnsavedWork();
+// Runs `then` at once when nothing is unsaved. Otherwise asks first: Save All,
+// Save Selected and Don't Save go on to `then`, Cancel runs `cancel`.
+void EditorGuardUnsaved(const char* reason, std::function<void()> then, std::function<void()> cancel = nullptr);
+// Closes a scene tab, asking first when the scene has unsaved changes.
+void EditorCloseSceneTab(int32_t index);
+// Asks before deleting, showing what still refers to the assets. Pass stubs or a folder.
+void EditorRequestDeleteAssets(const std::vector<AssetStub*>& stubs, class AssetDir* dir);
 
 /**
  * Queue a modal alert popup from any engine-side code. Safe to call multiple

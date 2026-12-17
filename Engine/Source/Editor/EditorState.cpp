@@ -16,6 +16,9 @@
 #include "Log.h"
 #include "Timeline/TimelineInstance.h"
 #include "ActionManager.h"
+#include "DebugLog/DebugLogWindow.h"
+#include "Preferences/PreferencesManager.h"
+#include "Preferences/General/GeneralModule.h"
 #include "Nodes/Node.h"
 #include "Asset.h"
 #include "AssetManager.h"
@@ -1179,6 +1182,8 @@ void EditorState::BeginPlayInEditor()
 
     mPieAssetSnapshots.clear();
 
+    GetDebugLogWindow()->OnPlayStarted();
+
     // Clear any stale Lua debugger pause/skip state left over from the
     // previous PIE run -- otherwise a "skip-once" armed by Continue last
     // time would silently swallow the first Debugger.Break/Snapshot of
@@ -2121,6 +2126,7 @@ void EditorState::OpenEditScene(int32_t idx)
     {
         std::vector<NodePtr> nodesWithNodeRefs;
         std::unordered_map<NodePtr, NodePtr> replacedNodeMap;
+        bool nodesReplaced = false;
 
         const EditScene& editScene = mEditScenes[idx];
         mEditSceneIndex = idx;
@@ -2276,6 +2282,7 @@ void EditorState::OpenEditScene(int32_t idx)
             {
                 it.first->Destroy();
             }
+            nodesReplaced = !replacedNodeMap.empty();
             replacedNodeMap.clear();
 
             ResolveAllNodePathsRecursive(editScene.mRootNode.Get());
@@ -2286,7 +2293,13 @@ void EditorState::OpenEditScene(int32_t idx)
                 GetEditorState()->SetEditorMode(EditorMode::Scene2D);
         }
 
+        // The tab's undo history comes back with it, unless linked scenes were
+        // re-instantiated above: its actions would point at the destroyed nodes.
         ActionManager::Get()->ResetUndoRedo();
+        if (nodesReplaced)
+            ActionManager::Get()->DiscardStashedUndoRedo(mEditScenes[idx]);
+        else
+            ActionManager::Get()->RestoreUndoRedo(mEditScenes[idx]);
     }
 }
 
@@ -2320,6 +2333,8 @@ void EditorState::CloseEditScene(int32_t idx)
             // Is this the active EditScene? If so, shelve it first.
             ShelveEditScene();
         }
+
+        ActionManager::Get()->DiscardStashedUndoRedo(mEditScenes[idx]);
 
         // Destroy the root node
         if (mEditScenes[idx].mRootNode)
@@ -2389,6 +2404,7 @@ void EditorState::ShelveEditScene()
 
         mEditSceneIndex = -1;
 
+        ActionManager::Get()->StashUndoRedo(editScene);
         ActionManager::Get()->ResetUndoRedo();
     }
 }
@@ -3048,8 +3064,14 @@ void EditorState::AddRecentProject(const std::string& projPath)
         }
     }
 
-    // If recent project list size >= kMaxRecentProjects, pop_back()
-    while (mRecentProjects.size() >= kMaxRecentProjects)
+    uint32_t limit = kMaxRecentProjects;
+    GeneralModule* general = static_cast<GeneralModule*>(PreferencesManager::Get()->FindModule("General"));
+    if (general != nullptr && general->GetRecentProjectsLimit() > 0)
+    {
+        limit = (uint32_t)general->GetRecentProjectsLimit();
+    }
+
+    while (mRecentProjects.size() >= limit)
     {
         mRecentProjects.pop_back();
     }

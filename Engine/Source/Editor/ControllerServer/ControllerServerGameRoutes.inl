@@ -1287,7 +1287,7 @@ static void RegisterGameRoutes(ControllerApp& app, ControllerServer* server)
                 j["alreadyOpen"] = true;
                 return j.dump();
             }
-            ActionManager::Get()->RequestOpenProject(path.c_str());
+            ActionManager::Get()->RequestOpenProject(path.c_str(), false);
             if (!GetEditorState()->mOpenProjectAtEndOfFrame)
             {
                 return ErrorJson("The editor is busy and didn't take the request; try again").dump();

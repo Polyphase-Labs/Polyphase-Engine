@@ -9,6 +9,8 @@
 #include "CommandPalette/CommandPalette.h"
 #include "AssetInsight/AssetDatabase.h"
 #include "AssetInsight/ReferencesPanel.h"
+#include "ActionManager.h"
+#include "SceneTools/Autosave.h"
 #include "AssetInsight/StorageView.h"
 #include "AssetInsight/SceneCheck.h"
 #include "AssetInsight/AssetGrid.h"
@@ -55,12 +57,14 @@
 #define SCENE_SEARCH_DOCK ICON_IC_BASELINE_SEARCH "  Find in Scene"
 #define ASSET_GRID_DOCK ICON_MATERIAL_SYMBOLS_IMAGE_SEARCH_SHARP "  Asset Grid"
 #define SCENE_DIFF_DOCK ICON_MATERIAL_SYMBOLS_DOCUMENT_SEARCH_SHARP "  Scene Changes"
+#define UNDO_HISTORY_DOCK "Undo History"
 
 namespace EditorExtras
 {
 
 static bool sFocusRequested = false;
 static bool sThumbnailRows = false;
+static bool sUndoHistoryVisible = false;
 
 // ---------------------------------------------------------------------------
 // Panel state that outlives the session: which panels are open, and which
@@ -95,6 +99,7 @@ static void SaveState()
     JsonSettings::SetBool(doc, "sceneSearchOpen", GetSceneSearch()->mVisible);
     JsonSettings::SetBool(doc, "assetGridOpen", GetAssetGrid()->mVisible);
     JsonSettings::SetBool(doc, "sceneDiffOpen", GetSceneDiff()->mVisible);
+    JsonSettings::SetBool(doc, "undoHistoryOpen", sUndoHistoryVisible);
     JsonSettings::SetBool(doc, "thumbnailRows", sThumbnailRows);
     JsonSettings::SetBool(doc, "playModeFrame", SceneTools::PlayModeTintEnabled());
 
@@ -119,6 +124,7 @@ static void LoadState()
     GetSceneSearch()->mVisible = JsonSettings::GetBool(doc, "sceneSearchOpen", false);
     GetAssetGrid()->mVisible = JsonSettings::GetBool(doc, "assetGridOpen", false);
     GetSceneDiff()->mVisible = JsonSettings::GetBool(doc, "sceneDiffOpen", false);
+    sUndoHistoryVisible = JsonSettings::GetBool(doc, "undoHistoryOpen", false);
     sThumbnailRows = JsonSettings::GetBool(doc, "thumbnailRows", false);
     SceneTools::PlayModeTintEnabled() = JsonSettings::GetBool(doc, "playModeFrame", true);
 }
@@ -182,6 +188,58 @@ static void DrawDock(const char* label, const char* placeNextTo, bool& visible, 
     }
 }
 
+// Every step that can be undone or redone, oldest first. Clicking a row goes
+// back or forward to the state right after that step.
+static void DrawUndoHistory()
+{
+    ActionManager* am = ActionManager::Get();
+    const std::vector<Action*>& history = am->GetActionHistory();
+    const std::vector<Action*>& future = am->GetActionFuture();
+
+    if (history.empty() && future.empty())
+    {
+        ImGui::TextDisabled("Nothing to undo in this scene yet.");
+        return;
+    }
+
+    int32_t jumpTo = -1;
+    const int32_t applied = (int32_t)history.size();
+
+    if (ImGui::Selectable("(scene as opened)", applied == 0))
+        jumpTo = 0;
+
+    for (int32_t i = 0; i < applied; ++i)
+    {
+        ImGui::PushID(i);
+        char label[160];
+        snprintf(label, sizeof(label), "%d  %s", i + 1, history[i]->GetName());
+        if (ImGui::Selectable(label, i == applied - 1))
+            jumpTo = i + 1;
+        if (i == applied - 1 && ImGui::IsWindowAppearing())
+            ImGui::SetScrollHereY(1.0f);
+        ImGui::PopID();
+    }
+
+    // The redo stack is newest-undone last, so it reads backwards.
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    for (int32_t i = (int32_t)future.size() - 1; i >= 0; --i)
+    {
+        const int32_t step = applied + ((int32_t)future.size() - i);
+        ImGui::PushID(1000000 + i);
+        char label[160];
+        snprintf(label, sizeof(label), "%d  %s", step, future[i]->GetName());
+        if (ImGui::Selectable(label, false))
+            jumpTo = step;
+        ImGui::PopID();
+    }
+    ImGui::PopStyleColor();
+
+    if (jumpTo >= 0 && jumpTo != applied)
+    {
+        am->UndoRedoTo(jumpTo);
+    }
+}
+
 void DrawDocks()
 {
     LoadState();
@@ -197,6 +255,7 @@ void DrawDocks()
     DrawDock(SCENE_SEARCH_DOCK, ASSETS_DOCK, GetSceneSearch()->mVisible, 0, []() { GetSceneSearch()->DrawContent(); });
     DrawDock(ASSET_GRID_DOCK, ASSETS_DOCK, GetAssetGrid()->mVisible, 0, []() { GetAssetGrid()->DrawContent(); });
     DrawDock(SCENE_DIFF_DOCK, ASSETS_DOCK, GetSceneDiff()->mVisible, 0, []() { GetSceneDiff()->DrawContent(); });
+    DrawDock(UNDO_HISTORY_DOCK, ASSETS_DOCK, sUndoHistoryVisible, 0, []() { DrawUndoHistory(); });
 
     ImGui::PopStyleColor();
 }
@@ -244,6 +303,7 @@ void TogglePanel(Panel panel)
         if (GetSceneDiff()->mVisible)
             GetSceneDiff()->Refresh();
         break;
+    case Panel::UndoHistory: sUndoHistoryVisible = !sUndoHistoryVisible; break;
     }
     SaveState();
 }
@@ -281,6 +341,8 @@ void DrawWindows()
     UpdateScriptBookmarkHotkeys();
     SceneTools::Update();
     SceneTools::DrawWindows();
+    Autosave::Update();
+    Autosave::DrawWindows();
     NodeMarks::Get()->DrawWindows();
     NodePresets::DrawWindows();
     GetCommandPalette()->Draw();
@@ -315,6 +377,8 @@ void DrawPanelsMenu()
         TogglePanel(Panel::AssetGrid);
     if (ImGui::MenuItem("Scene Changes", nullptr, GetSceneDiff()->mVisible))
         TogglePanel(Panel::SceneDiff);
+    if (ImGui::MenuItem("Undo History", nullptr, sUndoHistoryVisible))
+        TogglePanel(Panel::UndoHistory);
     ImGui::Separator();
     if (ImGui::MenuItem("Thumbnails in Asset Browser", nullptr, sThumbnailRows))
         ToggleThumbnailRows();
