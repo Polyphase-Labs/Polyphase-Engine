@@ -643,7 +643,15 @@ bool SoundWave::LoadFromMemory(const uint8_t* data, size_t size, const char* for
         }
 
         out.mWaveDataSize = (uint32_t)pcm.size();
-        out.mWaveData     = (uint8_t*)SYS_AlignedMalloc(out.mWaveDataSize, 32);
+        // The platform's own wave allocator, not plain malloc: 3DS can only play
+        // from its linear heap, and Destroy() frees with the matching call.
+        out.mWaveData     = AUD_AllocWaveBuffer(out.mWaveDataSize);
+        if (out.mWaveData == nullptr)
+        {
+            LogWarning("SoundWave::LoadFromMemory: no memory for %u bytes of audio", out.mWaveDataSize);
+            out.mWaveDataSize = 0;
+            return false;
+        }
         memcpy(out.mWaveData, pcm.data(), pcm.size());
 
         out.mNumChannels   = numChannels;
@@ -674,7 +682,13 @@ bool SoundWave::LoadFromMemory(const uint8_t* data, size_t size, const char* for
     const uint32_t numSamples = wav.mPcmSize / bytesPerSample;
 
     out.mWaveDataSize = wav.mPcmSize;
-    out.mWaveData     = (uint8_t*)SYS_AlignedMalloc(wav.mPcmSize, 32);
+    out.mWaveData     = AUD_AllocWaveBuffer(wav.mPcmSize);
+    if (out.mWaveData == nullptr)
+    {
+        LogWarning("SoundWave::LoadFromMemory: no memory for %u bytes of audio", wav.mPcmSize);
+        out.mWaveDataSize = 0;
+        return false;
+    }
     memcpy(out.mWaveData, wav.mPcm, wav.mPcmSize);
 
     out.mNumChannels   = (uint32_t)wav.mNumChannels;
