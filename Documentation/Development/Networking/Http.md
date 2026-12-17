@@ -404,6 +404,34 @@ if (SoundWave::OpenFileStream(path, *music))
 
 The Ogg Vorbis readers are in `Audio/Audio.h`: `AUD_DecodeVorbisMemory` decodes a whole file held in memory, and `AUD_OpenVorbisFile` / `AUD_ReadVorbisFile` / `AUD_RewindVorbisFile` / `AUD_CloseVorbisFile` read one from disk a piece at a time. Unlike `AUD_DecodeVorbis`, which only reads the engine's own cooked data and asserts on anything else, these return failure on bad input and are safe on bytes from the network.
 
+## Wii and GameCube in Dolphin
+
+What was found testing HTTP on both consoles in Dolphin 2609. "Works" here means the HTTP test suite (textures, WAV and OGG sounds, JSON, redirects, POST/PUT/PATCH/DELETE) passed in the emulator; none of it has been run on real hardware.
+
+| | Wii | GameCube |
+| --- | --- | --- |
+| Network | Built in. Works without any Dolphin setup | Needs a Broadband Adapter: Config > GameCube > SP1 > Broadband Adapter (HLE) |
+| HTTP suite | Passes, with sounds playing, for a full minute | Images and data pass. See the known problem below |
+| `127.0.0.1` | The PC running Dolphin | The console itself. The adapter also gives the console the PC's own LAN address, so that address points back at the console too. To reach a server on the same PC, use another address the PC has (a virtual switch or VPN interface) |
+| Speed | Normal | A few seconds per request |
+
+### Known problem: GameCube, sound and network together
+
+On GameCube, Dolphin itself crashes (a host access violation, not a console error screen) a few seconds after a sound starts playing while requests are still running. It does not happen on Wii.
+
+- **Reproduced by:** the full suite, where twenty requests are queued at once and each downloaded sound is played as it arrives.
+- **Not reproduced by:** downloading and playing one sound with nothing else queued; a single request made while a sound plays; decoding OGG; the same requests with no sound played.
+- **Also seen:** a download of about 200 KB or more stalls.
+- **Cause:** not found. It needs sound and sustained network traffic together and does not fail on the same request each time, which points below the engine, at the SDK's network driver or Dolphin's emulated adapter.
+
+Until that is understood, on GameCube finish the downloads first and play downloaded audio afterwards, and keep downloads small.
+
+### Dolphin itself
+
+- **"Failed to init core" on a `.dol`:** Dolphin 2609 refuses a `.dol` whose last section is not a multiple of 32 bytes, and devkitPro's `elf2dol` does not round it. Packaging pads the sections for GameCube and Wii, so a package made by a current editor boots. A `.dol` built some other way can still hit it; the same build as an `.elf` boots.
+- **A long blank window before a Wii game starts:** with SD card folder sync on, Dolphin rebuilds the whole SD image from `Load/WiiSDSync` before every Wii game. The editor copies each packaged project into that folder, so it grows; a few gigabytes means minutes of waiting. Remove projects you no longer need from it, or turn folder sync off for a quick run.
+- **Two Dolphin windows at once** share the SD image and get in each other's way. Close one before starting another Wii game.
+
 ## Migration notes
 
 If your code currently uses `Editor/AutoUpdater/HttpClient.h`:
