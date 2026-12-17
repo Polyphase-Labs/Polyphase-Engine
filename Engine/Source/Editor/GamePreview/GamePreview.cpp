@@ -364,6 +364,21 @@ std::vector<ResolutionPreset> GamePreview::GetAllPresets()
         all.push_back(p);
     }
 
+    // Last, so the saved selection of everything above keeps its place. Skipped
+    // when an addon already offers the same size.
+    static const ResolutionPreset kLatePresets[] = {
+        { "Wii 16:9  854x480", 854, 480 },
+        { "PSP  480x272",      480, 272 },
+    };
+    for (const ResolutionPreset& late : kLatePresets)
+    {
+        bool present = false;
+        for (const ResolutionPreset& existing : all)
+            present = present || (existing.mWidth == late.mWidth && existing.mHeight == late.mHeight);
+        if (!present)
+            all.push_back(late);
+    }
+
     return all;
 }
 
@@ -861,6 +876,11 @@ void GamePreview::DrawPanel()
         }
 
         ImGui::SameLine();
+        Polyphase::Checkbox("Safe Area", &mShowSafeArea);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Show the TV-safe guides: the outer box (90%%) for action,\nthe inner box (80%%) for text and HUD. Old TVs crop outside them.");
+
+        ImGui::SameLine();
         if (ImGui::Button("Screenshot"))
         {
             mScreenshotRequested = true;
@@ -920,6 +940,21 @@ void GamePreview::DrawPanel()
         ImGui::Image(mImGuiTexId, ImVec2(drawW, drawH));
         mImageMin = ImGui::GetItemRectMin();
         mImageMax = ImGui::GetItemRectMax();
+
+        if (mShowSafeArea)
+        {
+            ImDrawList* drawList = ImGui::GetWindowDrawList();
+            const ImVec2 size(mImageMax.x - mImageMin.x, mImageMax.y - mImageMin.y);
+            const float insets[] = { 0.05f, 0.10f };
+            const ImU32 colors[] = { IM_COL32(255, 200, 60, 200), IM_COL32(90, 220, 255, 200) };
+            for (int i = 0; i < 2; ++i)
+            {
+                drawList->AddRect(
+                    ImVec2(mImageMin.x + size.x * insets[i], mImageMin.y + size.y * insets[i]),
+                    ImVec2(mImageMax.x - size.x * insets[i], mImageMax.y - size.y * insets[i]),
+                    colors[i]);
+            }
+        }
 
         // Click-to-recapture: if PIE is active in game window but cursor is not captured, recapture on click
         EditorState* es = GetEditorState();

@@ -15,6 +15,9 @@ struct DebugLogEntry
     std::string mMessage;
     float mTimestamp; // seconds since engine start
     uint64_t mSeq = 0; // monotonic sequence number; 0 = unassigned
+    // How many times in a row this exact message arrived. A message logged every
+    // frame takes one row instead of pushing everything else out of the buffer.
+    uint32_t mRepeat = 1;
 };
 
 class DebugLogWindow
@@ -38,6 +41,18 @@ public:
     bool mShowWarnings = true;
     bool mShowErrors = true;
     bool mAutoScroll = true;
+    // One row per distinct message, with a count, wherever in the log the repeats are.
+    bool mCollapse = false;
+    // With a search typed in, show only the rows that match it.
+    bool mSearchFilters = false;
+    bool mClearOnPlay = false;
+
+    // Errors logged since the panel was last on screen. Drives the menu bar badge.
+    uint32_t GetUnseenErrorCount() const { return mUnseenErrors; }
+    void OnPlayStarted();
+    // Takes in what was logged since the last frame. Called every frame, so the
+    // counts are right even while the panel is behind another tab.
+    void Update() { DrainPendingEntries(); }
 
 private:
     std::deque<DebugLogEntry> mEntries;
@@ -52,12 +67,19 @@ private:
     int mCurrentMatchIndex = -1;
     bool mNeedScrollToMatch = false;
 
-    std::set<int> mSelectedEntries;
+    // By sequence number, so the selection stays on the same messages when old
+    // entries fall off the front of the buffer.
+    std::set<uint64_t> mSelectedEntries;
     int mLastClickedRow = -1;
+
+    uint32_t mUnseenErrors = 0;
+    uint32_t mErrorCount = 0;
+    uint32_t mWarningCount = 0;
 
     void DrainPendingEntries();
     void CopyAllToClipboard();
     void CopySelectedToClipboard();
+    void SaveToFile();
     void UpdateSearchMatches();
     void GoToNextMatch();
     void GoToPrevMatch();

@@ -11,10 +11,17 @@
 #include "EditorIcons.h"
 #include "Preferences/Appearance/Theme/CssThemeParser.h"
 
+#include "ScriptEditor/ScriptEditorWindow.h"
+#include "System/System.h"
+#include "Stream.h"
+#include "Utilities.h"
+
 #include <cstring>
 #include <cstdio>
+#include <ctime>
 #include <algorithm>
 #include <cctype>
+#include <unordered_map>
 
 static DebugLogWindow sDebugLogWindow;
 
@@ -76,7 +83,29 @@ void DebugLogWindow::DrainPendingEntries()
 
     while (!mPendingEntries.empty())
     {
-        mEntries.push_back(std::move(mPendingEntries.front()));
+        DebugLogEntry& incoming = mPendingEntries.front();
+
+        if (incoming.mSeverity == LogSeverity::Error)
+        {
+            ++mErrorCount;
+            ++mUnseenErrors;
+        }
+        else if (incoming.mSeverity == LogSeverity::Warning)
+        {
+            ++mWarningCount;
+        }
+
+        if (!mEntries.empty() &&
+            mEntries.back().mSeverity == incoming.mSeverity &&
+            mEntries.back().mMessage == incoming.mMessage)
+        {
+            ++mEntries.back().mRepeat;
+            mEntries.back().mTimestamp = incoming.mTimestamp;
+        }
+        else
+        {
+            mEntries.push_back(std::move(incoming));
+        }
         mPendingEntries.pop_front();
     }
 
@@ -103,6 +132,137 @@ void DebugLogWindow::Clear()
     mNeedScrollToMatch = false;
     mSelectedEntries.clear();
     mLastClickedRow = -1;
+    mErrorCount = 0;
+    mWarningCount = 0;
+    mUnseenErrors = 0;
+}
+
+void DebugLogWindow::OnPlayStarted()
+{
+    if (mClearOnPlay)
+        Clear();
+}
+
+static std::string FormatLogLine(const DebugLogEntry& entry)
+{
+    int totalSec = (int)entry.mTimestamp;
+    char stamp[48];
+    snprintf(stamp, sizeof(stamp), "[%02d:%02d:%02d] ", totalSec / 3600, (totalSec % 3600) / 60, totalSec % 60);
+
+    std::string line = stamp;
+    line += entry.mMessage;
+    if (entry.mRepeat > 1)
+        line += "  (x" + std::to_string(entry.mRepeat) + ")";
+    return line;
+}
+
+// The script file and line a message points at: "Scripts/Foo.lua:12:" or
+// [string "Foo.lua"]:12:. False when the message names no script.
+static bool FindScriptLocation(const std::string& message, std::string& outFile, int32_t& outLine)
+{
+    size_t pos = 0;
+    while ((pos = message.find(".lua", pos)) != std::string::npos)
+    {
+        const size_t end = pos + 4;
+        size_t start = pos;
+        while (start > 0)
+        {
+            const char ch = message[start - 1];
+            if (ch == '"' || ch == '\'' || ch == '[' || ch == '(' || ch == '\n' || ch == '\t' || ch == ' ')
+                break;
+            --start;
+        }
+
+        size_t cursor = end;
+        if (cursor < message.size() && message[cursor] == '"') ++cursor;
+        if (cursor < message.size() && message[cursor] == ']') ++cursor;
+
+        if (cursor < message.size() && message[cursor] == ':' && cursor + 1 < message.size() && isdigit((unsigned char)message[cursor + 1]))
+        {
+            outFile = message.substr(start, end - start);
+            outLine = atoi(message.c_str() + cursor + 1);
+            return !outFile.empty();
+        }
+
+        pos = end;
+    }
+    return false;
+}
+
+static std::string ResolveScriptPath(const std::string& file)
+{
+    const std::string& projectDir = GetEngineState()->mProjectDirectory;
+    const std::string candidates[] = {
+        file,
+        projectDir + file,
+        projectDir + "Scripts/" + file,
+        SYS_GetPolyphasePath() + file,
+        SYS_GetPolyphasePath() + "Engine/Scripts/" + file,
+    };
+
+    for (const std::string& candidate : candidates)
+    {
+        if (SYS_DoesFileExist(candidate.c_str(), false))
+            return candidate;
+    }
+    return std::string();
+}
+
+static bool OpenScriptAt(const std::string& message)
+{
+    std::string file;
+    int32_t line = 0;
+    if (!FindScriptLocation(message, file, line))
+        return false;
+
+    const std::string path = ResolveScriptPath(file);
+    if (path.empty())
+        return false;
+
+    GetScriptEditorWindow()->GoToLine(path, line);
+    return true;
+}
+
+void DebugLogWindow::SaveToFile()
+{
+    const std::string& projectDir = GetEngineState()->mProjectDirectory;
+    if (projectDir.empty())
+        return;
+
+    const std::string dir = projectDir + "Intermediate/Logs/";
+    if (!DoesDirExist(dir.c_str()))
+    {
+        if (!DoesDirExist((projectDir + "Intermediate/").c_str()))
+            CreateDir((projectDir + "Intermediate/").c_str());
+        CreateDir(dir.c_str());
+    }
+
+    time_t now = time(nullptr);
+    struct tm local = {};
+#if PLATFORM_WINDOWS
+    localtime_s(&local, &now);
+#else
+    localtime_r(&now, &local);
+#endif
+    char stamp[32];
+    strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &local);
+
+    std::string text;
+    for (const DebugLogEntry& entry : mEntries)
+    {
+        const char* level = entry.mSeverity == LogSeverity::Error ? "ERROR " : (entry.mSeverity == LogSeverity::Warning ? "WARN  " : "      ");
+        text += level;
+        text += FormatLogLine(entry);
+        text += "\n";
+    }
+
+    const std::string path = dir + "EditorLog-" + stamp + ".txt";
+    Stream stream(text.c_str(), (uint32_t)text.size());
+    if (stream.WriteFile(path.c_str()))
+    {
+        LogDebug("Debug Log saved to %s", path.c_str());
+        SYS_ExplorerOpenDirectory(dir);
+    }
 }
 
 void DebugLogWindow::CopyAllToClipboard()
@@ -118,14 +278,8 @@ void DebugLogWindow::CopyAllToClipboard()
         if (entry.mSeverity == LogSeverity::Error && !mShowErrors) show = false;
         if (!show) continue;
 
-        int totalSec = (int)entry.mTimestamp;
-        int hours = totalSec / 3600;
-        int mins = (totalSec % 3600) / 60;
-        int secs = totalSec % 60;
-
-        char line[1280];
-        snprintf(line, sizeof(line), "[%02d:%02d:%02d] %s\n", hours, mins, secs, entry.mMessage.c_str());
-        text += line;
+        text += FormatLogLine(entry);
+        text += "\n";
     }
 
     if (!text.empty())
@@ -139,20 +293,13 @@ void DebugLogWindow::CopySelectedToClipboard()
     std::string text;
     text.reserve(mSelectedEntries.size() * 80);
 
-    for (int idx : mSelectedEntries)
+    for (const auto& entry : mEntries)
     {
-        if (idx < 0 || idx >= (int)mEntries.size())
+        if (mSelectedEntries.count(entry.mSeq) == 0)
             continue;
 
-        const auto& entry = mEntries[idx];
-        int totalSec = (int)entry.mTimestamp;
-        int hours = totalSec / 3600;
-        int mins = (totalSec % 3600) / 60;
-        int secs = totalSec % 60;
-
-        char line[1280];
-        snprintf(line, sizeof(line), "[%02d:%02d:%02d] %s\n", hours, mins, secs, entry.mMessage.c_str());
-        text += line;
+        text += FormatLogLine(entry);
+        text += "\n";
     }
 
     if (!text.empty())
@@ -260,6 +407,11 @@ void DebugLogWindow::DrawContent()
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Copy All");
     ImGui::SameLine();
 
+    if (ImGui::Button(ICON_MATERIAL_SYMBOLS_SAVE_SHARP "##LogSave"))
+        SaveToFile();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Save the log to a text file in the project's Intermediate/Logs folder");
+    ImGui::SameLine();
+
     if (ImGui::Button(ICON_IC_BASELINE_SEARCH "##LogFind"))
     {
         mSearchActive = !mSearchActive;
@@ -286,19 +438,40 @@ void DebugLogWindow::DrawContent()
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 0.5f, 1.0f));
     Polyphase::Checkbox(ICON_MATERIAL_SYMBOLS_WARNING "##FilterWarning", &mShowWarnings);
     ImGui::PopStyleColor();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Warning");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Warnings: %u", mWarningCount);
+    if (mWarningCount > 0)
+    {
+        ImGui::SameLine(0.0f, 2.0f);
+        ImGui::TextColored(ImVec4(1.0f, 1.0f, 0.5f, 1.0f), "%u", mWarningCount);
+    }
     ImGui::SameLine();
 
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.5f, 0.5f, 1.0f));
     Polyphase::Checkbox(ICON_DASHICONS_NO_ALT "##FilterError", &mShowErrors);
     ImGui::PopStyleColor();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Error");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Errors: %u", mErrorCount);
+    if (mErrorCount > 0)
+    {
+        ImGui::SameLine(0.0f, 2.0f);
+        ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.5f, 1.0f), "%u", mErrorCount);
+    }
     ImGui::SameLine();
 
     ImGui::Spacing();
     ImGui::SameLine();
     Polyphase::Checkbox(ICON_BXS_ARROW_TO_BOTTOM "##AutoScroll", &mAutoScroll);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Auto-scroll");
+
+    ImGui::SameLine();
+    Polyphase::Checkbox("Collapse", &mCollapse);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show each distinct message once, with how many times it was logged");
+
+    ImGui::SameLine();
+    Polyphase::Checkbox("Clear on Play", &mClearOnPlay);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Empty the log each time play starts");
+
+    // The panel is on screen, so its errors have been seen.
+    mUnseenErrors = 0;
 
     // Search bar
     if (mSearchActive)
@@ -341,6 +514,10 @@ void DebugLogWindow::DrawContent()
         }
 
         ImGui::SameLine();
+        Polyphase::Checkbox("Only matches", &mSearchFilters);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Hide the rows that do not contain the search text");
+
+        ImGui::SameLine();
         if (ImGui::Button("X##CloseSearch"))
         {
             mSearchActive = false;
@@ -366,14 +543,38 @@ void DebugLogWindow::DrawContent()
 
     // Build filtered list for clipper
     std::vector<int> filteredIndices;
+    std::vector<uint32_t> rowCounts;
     filteredIndices.reserve(mEntries.size());
+    rowCounts.reserve(mEntries.size());
+
+    const bool onlyMatches = mSearchActive && mSearchFilters && mSearchBuffer[0] != '\0';
+    std::unordered_map<std::string, int> collapsedRows;
+
     for (int i = 0; i < (int)mEntries.size(); ++i)
     {
         const auto& entry = mEntries[i];
         if (entry.mSeverity == LogSeverity::Debug && !mShowDebug) continue;
         if (entry.mSeverity == LogSeverity::Warning && !mShowWarnings) continue;
         if (entry.mSeverity == LogSeverity::Error && !mShowErrors) continue;
+        if (onlyMatches && !CaseInsensitiveFind(entry.mMessage, mSearchBuffer)) continue;
+
+        if (mCollapse)
+        {
+            // Keyed with the severity, so a warning and an error with the same text stay apart.
+            std::string key = entry.mMessage;
+            key.push_back((char)('0' + (int)entry.mSeverity));
+            auto found = collapsedRows.find(key);
+            if (found != collapsedRows.end())
+            {
+                rowCounts[found->second] += entry.mRepeat;
+                filteredIndices[found->second] = i;
+                continue;
+            }
+            collapsedRows[key] = (int)filteredIndices.size();
+        }
+
         filteredIndices.push_back(i);
+        rowCounts.push_back(entry.mRepeat);
     }
 
     // Determine which entry index is the current match target for scrolling
@@ -432,8 +633,13 @@ void DebugLogWindow::DrawContent()
                     displayMsg[i] = ' ';
             }
 
-            char label[1280];
-            snprintf(label, sizeof(label), "%s [%02d:%02d:%02d] %s", severityIcon, hours, mins, secs, displayMsg.c_str());
+            char prefix[64];
+            snprintf(prefix, sizeof(prefix), "%s [%02d:%02d:%02d] ", severityIcon, hours, mins, secs);
+            std::string labelText = prefix;
+            labelText += displayMsg;
+            if (rowCounts[row] > 1)
+                labelText += "   (x" + std::to_string(rowCounts[row]) + ")";
+            const char* label = labelText.c_str();
 
             ImVec4 color;
             switch (entry.mSeverity)
@@ -459,7 +665,7 @@ void DebugLogWindow::DrawContent()
                 }
             }
 
-            bool isSelected = mSelectedEntries.count(entryIdx) > 0;
+            bool isSelected = mSelectedEntries.count(entry.mSeq) > 0;
 
             if (isCurrentMatch)
             {
@@ -484,13 +690,18 @@ void DebugLogWindow::DrawContent()
             if (ImGui::Selectable(label, highlight, ImGuiSelectableFlags_AllowDoubleClick))
             {
                 const ImGuiIO& io = ImGui::GetIO();
-                if (EditorShortcutModDown())
+                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                {
+                    // Double-click: go to the script line the message names.
+                    OpenScriptAt(entry.mMessage);
+                }
+                else if (EditorShortcutModDown())
                 {
                     // Ctrl+Click (Cmd on Mac): toggle this entry
                     if (isSelected)
-                        mSelectedEntries.erase(entryIdx);
+                        mSelectedEntries.erase(entry.mSeq);
                     else
-                        mSelectedEntries.insert(entryIdx);
+                        mSelectedEntries.insert(entry.mSeq);
                 }
                 else if (io.KeyShift && mLastClickedRow >= 0)
                 {
@@ -500,14 +711,14 @@ void DebugLogWindow::DrawContent()
                     for (int r = rangeStart; r <= rangeEnd; ++r)
                     {
                         if (r >= 0 && r < (int)filteredIndices.size())
-                            mSelectedEntries.insert(filteredIndices[r]);
+                            mSelectedEntries.insert(mEntries[filteredIndices[r]].mSeq);
                     }
                 }
                 else
                 {
                     // Plain click: select only this entry
                     mSelectedEntries.clear();
-                    mSelectedEntries.insert(entryIdx);
+                    mSelectedEntries.insert(entry.mSeq);
                 }
                 mLastClickedRow = row;
             }
@@ -533,10 +744,20 @@ void DebugLogWindow::DrawContent()
                     }
                     else
                     {
-                        // Copy with original message (preserving newlines)
-                        char copyText[1280];
-                        snprintf(copyText, sizeof(copyText), "[%02d:%02d:%02d] %s", hours, mins, secs, entry.mMessage.c_str());
-                        ImGui::SetClipboardText(copyText);
+                        // The whole message, newlines and all, however long it is.
+                        ImGui::SetClipboardText(FormatLogLine(entry).c_str());
+                    }
+                }
+
+                {
+                    std::string scriptFile;
+                    int32_t scriptLine = 0;
+                    if (FindScriptLocation(entry.mMessage, scriptFile, scriptLine))
+                    {
+                        char openLabel[256];
+                        snprintf(openLabel, sizeof(openLabel), "Open %s at line %d", scriptFile.c_str(), scriptLine);
+                        if (ImGui::Selectable(openLabel))
+                            OpenScriptAt(entry.mMessage);
                     }
                 }
                 if (ImGui::Selectable("Copy All"))
@@ -598,7 +819,7 @@ void DebugLogWindow::DrawContent()
         {
             mSelectedEntries.clear();
             for (int idx : filteredIndices)
-                mSelectedEntries.insert(idx);
+                mSelectedEntries.insert(mEntries[idx].mSeq);
         }
     }
 

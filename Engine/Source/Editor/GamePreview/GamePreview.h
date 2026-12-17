@@ -74,6 +74,8 @@ private:
     // rather than a pinned index into mCachedCameras.
     int32_t mSelectedCameraIndex = -1;
     bool mShowGizmos = false;
+    // TV-safe guides drawn over the preview: 90% for action, 80% for text.
+    bool mShowSafeArea = false;
 
     // Render targets (recreated on resolution change)
     Image* mColorTarget = nullptr;

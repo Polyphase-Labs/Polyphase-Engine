@@ -52,13 +52,47 @@ bool ScriptUtils::ReloadScriptFile(const std::string& fileName)
     return success;
 }
 
+#if LUA_ENABLED
+// Message handler for CallLuaFunc: turns "file:line: message" into the message
+// plus the chain of calls that led there.
+static int LuaTracebackHandler(lua_State* L)
+{
+    const char* message = lua_tostring(L, 1);
+    if (message == nullptr)
+    {
+        return 1;
+    }
+
+#if EDITOR
+    // The debugger's pause sentinel is matched by its text: pass it on untouched.
+    if (std::strstr(message, LuaDebugger::GetPauseSentinel()) != nullptr)
+    {
+        return 1;
+    }
+#endif
+
+    luaL_traceback(L, L, message, 1);
+    return 1;
+}
+#endif
+
 bool ScriptUtils::CallLuaFunc(int numArgs, int numResults)
 {
     bool success = true;
 
 #if LUA_ENABLED
     lua_State* L = GetLua();
-    if (lua_pcall(L, numArgs, numResults, 0))
+
+    // The handler sits under the function and its arguments, and comes off again
+    // once the call is over whether it failed or not.
+    const int handlerIndex = lua_gettop(L) - numArgs;
+    lua_pushcfunction(L, LuaTracebackHandler);
+    lua_insert(L, handlerIndex);
+
+    const int status = lua_pcall(L, numArgs, numResults, handlerIndex);
+    lua_remove(L, handlerIndex);
+
+    if (status)
     {
         const char* errMsg = lua_tostring(L, -1);
 
