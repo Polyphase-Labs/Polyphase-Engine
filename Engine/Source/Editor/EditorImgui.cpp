@@ -14273,6 +14273,20 @@ static void DrawDesignBounds()
         if (canvas == nullptr || !canvas->IsVisible())
             continue;
 
+        // The canvases a UI Document builds (one per <div>, plus its root) are
+        // layout, not something the user placed. Outlining each of them buried
+        // the host Canvas under a grid of boxes.
+        bool builtByDocument = false;
+        for (Node* node = canvas; node != nullptr && !builtByDocument; node = node->GetParent())
+        {
+            Canvas* host = node->GetParent() ? node->GetParent()->As<Canvas>() : nullptr;
+            UIDocument* hostDocument = host ? host->GetRuntimeDocument() : nullptr;
+            builtByDocument = (hostDocument != nullptr && hostDocument->GetRootWidget() == node);
+        }
+
+        if (builtByDocument)
+            continue;
+
         Rect rect = canvas->GetRect();
 
         if (!rect.OverlapsRect(viewportRect))

@@ -986,6 +986,14 @@ void Widget::UpdateRect()
         // In the case of the Editor, the viewport may be offset.
         mScissorRect.mX += float(vp.x);
         mScissorRect.mY += float(vp.y);
+
+        // A root widget has no parent scissor to be clamped against below, so a
+        // Canvas larger than the screen (400 wide on the 320-wide 3DS bottom
+        // screen) handed the backend a scissor that ran off the framebuffer.
+        if (parent == nullptr)
+        {
+            mScissorRect.Clamp(Rect((float)vp.x, (float)vp.y, (float)vp.z, (float)vp.w));
+        }
     }
     else
     {

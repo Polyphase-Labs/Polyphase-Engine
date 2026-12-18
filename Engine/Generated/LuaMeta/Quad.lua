@@ -26,3 +26,21 @@ function Quad:SetUvOffset(value) end
 
 ---@return Vector
 function Quad:GetUvOffset() end
+
+---@param radius number
+function Quad:SetCornerRadius(radius) end
+
+---@return number
+function Quad:GetCornerRadius() end
+
+---@param width number
+function Quad:SetBorderWidth(width) end
+
+---@return number
+function Quad:GetBorderWidth() end
+
+---@param color Vector
+function Quad:SetBorderColor(color) end
+
+---@return Vector
+function Quad:GetBorderColor() end

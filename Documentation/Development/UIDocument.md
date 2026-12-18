@@ -595,16 +595,17 @@ Create a `.css` file and link it from XML with `<link href="path.css" />`.
 
 | Property | Example | Notes |
 |----------|---------|-------|
-| `width` / `height` | `200px`, `50%` | Pixels or percent of parent |
+| `width` / `height` | `200px`, `50%` | Pixels or percent of parent. A pixel size stops that axis stretching, so a `<div>` (full-stretch by default) with `width: 200px` is 200 pixels wide and still fills its parent's height |
 | `anchor` | `center`, `full-stretch`, `top-left` | 16 anchor modes |
 | `color` | `#fff`, `rgba(255,0,0,0.5)` | Text color |
-| `background-color` | `#222`, `transparent` | Widget / button normal color |
+| `background-color` | `#222`, `transparent` | Widget / button normal color. On a `<div>` it adds a `__Background` Quad as the first child, filling the div |
+| `background-image` | `Textures/Panel` | Texture for an `<img>`, a button, or a `<div>`'s background |
 | `font-size` | `24px` | Text size |
 | `text-align` | `left`, `center`, `right` | Horizontal text alignment |
 | `flex-direction` | `row`, `column` | ArrayWidget / `<flex>` direction |
 | `gap` | `8px` | Spacing between flex children |
 | `opacity` | `0.5` | 0–1 transparency |
-| `overflow` | `hidden` | Enable scissor clipping |
+| `overflow` | `hidden`, `visible` | Scissor clipping of drawing and input. A `<div>` clips by default; `visible` turns it off |
 
 ### Button State Colors
 

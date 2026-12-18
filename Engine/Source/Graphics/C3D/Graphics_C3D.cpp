@@ -332,14 +332,27 @@ void GFX_SetScissor(int32_t x, int32_t y, int32_t width, int32_t height, bool ha
 {
     //C3D_SetScissor(GPU_SCISSOR_NORMAL, uint32_t(y), uint32_t(x), uint32_t(y + height), uint32_t(x + width));
 
-    if (gC3dContext.mCurrentScreen == 0)
+    // The subtractions below are unsigned, so a rect that reaches past the screen
+    // (or starts before it) wrapped around to a huge value. Clamp to the screen
+    // first; a rect entirely outside it collapses to an empty scissor.
+    const int32_t screenWidth = (gC3dContext.mCurrentScreen == 0) ? 400 : 320;
+    const int32_t screenHeight = 240;
+
+    auto clampTo = [](int32_t value, int32_t low, int32_t high) -> int32_t
     {
-        C3D_SetScissor(GPU_SCISSOR_NORMAL, 240 - uint32_t(y + height), 400 - uint32_t(x + width), 240 - uint32_t(y), 400 - uint32_t(x));
-    }
-    else
-    {
-        C3D_SetScissor(GPU_SCISSOR_NORMAL, 240 - uint32_t(y + height), 320 - uint32_t(x + width), 240 - uint32_t(y), 320 - uint32_t(x));
-    }
+        return (value < low) ? low : ((value > high) ? high : value);
+    };
+
+    int32_t x0 = clampTo(x, 0, screenWidth);
+    int32_t y0 = clampTo(y, 0, screenHeight);
+    int32_t x1 = clampTo(x + width, x0, screenWidth);
+    int32_t y1 = clampTo(y + height, y0, screenHeight);
+
+    C3D_SetScissor(GPU_SCISSOR_NORMAL,
+        uint32_t(screenHeight - y1),
+        uint32_t(screenWidth - x1),
+        uint32_t(screenHeight - y0),
+        uint32_t(screenWidth - x0));
 }
 
 glm::mat4 GFX_MakePerspectiveMatrix(float fovyDegrees, float aspectRatio, float zNear, float zFar)

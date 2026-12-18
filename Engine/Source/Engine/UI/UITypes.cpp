@@ -386,6 +386,85 @@ static AnchorMode ParseAnchorMode(const std::string& str)
 }
 
 //------------------------------------------------------------
+// Pixel sizes on a stretched axis
+//------------------------------------------------------------
+
+// A stretched axis stores its size as a fraction of the parent, so SetWidth(200)
+// there turns 200 into a ratio on the spot. Documents are styled before the widget
+// has a parent, which made that ratio a fraction of the *screen*: a <div> (a Canvas,
+// full-stretch by default) with `width: 200px` came out narrower inside any parent
+// smaller than the screen, and resized with it. A pixel size means pixels, so the
+// axis stops stretching and keeps the anchor's other axis as it was.
+static void UseFixedSizeOnAxis(Widget* widget, bool xAxis)
+{
+    AnchorMode mode = widget->GetAnchorMode();
+    AnchorMode fixedMode = mode;
+
+    if (xAxis)
+    {
+        switch (mode)
+        {
+        case AnchorMode::TopStretch:           fixedMode = AnchorMode::TopLeft; break;
+        case AnchorMode::MidHorizontalStretch: fixedMode = AnchorMode::MidLeft; break;
+        case AnchorMode::BottomStretch:        fixedMode = AnchorMode::BottomLeft; break;
+        case AnchorMode::FullStretch:          fixedMode = AnchorMode::LeftStretch; break;
+        default: break;
+        }
+    }
+    else
+    {
+        switch (mode)
+        {
+        case AnchorMode::LeftStretch:        fixedMode = AnchorMode::TopLeft; break;
+        case AnchorMode::MidVerticalStretch: fixedMode = AnchorMode::TopMid; break;
+        case AnchorMode::RightStretch:       fixedMode = AnchorMode::TopRight; break;
+        case AnchorMode::FullStretch:        fixedMode = AnchorMode::TopStretch; break;
+        default: break;
+        }
+    }
+
+    if (fixedMode != mode)
+    {
+        widget->SetAnchorMode(fixedMode);
+    }
+}
+
+//------------------------------------------------------------
+// Background of a container element
+//------------------------------------------------------------
+
+static const char* sContainerBackgroundName = "__Background";
+
+// A Canvas draws nothing of its own, so a background on a <div> had nowhere to go.
+// It gets a Quad that fills the Canvas and sits behind every other child.
+static Quad* GetContainerBackground(Widget* widget)
+{
+    if (widget->GetNumChildren() > 0)
+    {
+        Node* first = widget->GetChild(0);
+        if (first != nullptr &&
+            first->GetName() == sContainerBackgroundName &&
+            first->Is("Quad"))
+        {
+            return static_cast<Quad*>(first);
+        }
+    }
+
+    NodePtr quadPtr = Node::Construct("Quad");
+    if (!quadPtr)
+    {
+        return nullptr;
+    }
+
+    Quad* quad = static_cast<Quad*>(quadPtr.Get());
+    quad->SetName(sContainerBackgroundName);
+    quad->SetAnchorMode(AnchorMode::Fill);
+    widget->AddChild(quad, 0);
+
+    return quad;
+}
+
+//------------------------------------------------------------
 // Apply a single CSS property to a widget
 //------------------------------------------------------------
 
@@ -402,12 +481,19 @@ void ApplyCSSProperty(
     bool isQuad = widget->Is("Quad");
     bool isArray = widget->Is("ArrayWidget");
 
+    // Exactly a Canvas (<div>, <canvas>, the document root), not a widget derived
+    // from it that draws something itself.
+    bool isContainer = (widget->GetType() == Canvas::GetStaticType());
+
     //--- Layout properties ---
 
     if (propName == "width")
     {
         if (value.mType == CSSValueType::Number)
+        {
+            UseFixedSizeOnAxis(widget, true);
             widget->SetWidth(value.mNumber);
+        }
         else if (value.mType == CSSValueType::Percent)
             widget->SetWidthRatio(value.mNumber / 100.0f);
         return;
@@ -415,7 +501,10 @@ void ApplyCSSProperty(
     if (propName == "height")
     {
         if (value.mType == CSSValueType::Number)
+        {
+            UseFixedSizeOnAxis(widget, false);
             widget->SetHeight(value.mNumber);
+        }
         else if (value.mType == CSSValueType::Percent)
             widget->SetHeightRatio(value.mNumber / 100.0f);
         return;
@@ -676,6 +765,14 @@ void ApplyCSSProperty(
                 btn->SetNormalColor(value.mColor);
                 btn->SetUseQuadStateColor(true);
             }
+            else if (isContainer)
+            {
+                // Not SetColor on the Canvas: that turns the colour's alpha into the
+                // Canvas's opacity, and a translucent panel would fade its children.
+                Quad* background = GetContainerBackground(widget);
+                if (background != nullptr)
+                    background->SetColor(value.mColor);
+            }
             else
             {
                 widget->SetColor(value.mColor);
@@ -698,6 +795,12 @@ void ApplyCSSProperty(
                 else if (isQuad)
                 {
                     static_cast<Quad*>(widget)->SetTexture(tex);
+                }
+                else if (isContainer)
+                {
+                    Quad* background = GetContainerBackground(widget);
+                    if (background != nullptr)
+                        background->SetTexture(tex);
                 }
             }
         }

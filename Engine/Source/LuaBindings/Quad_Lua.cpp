@@ -86,6 +86,60 @@ int Quad_Lua::GetUvOffset(lua_State* L)
 }
 
 
+int Quad_Lua::SetCornerRadius(lua_State* L)
+{
+    Quad* quad = CHECK_QUAD(L, 1);
+    float value = CHECK_NUMBER(L, 2);
+
+    quad->SetCornerRadius(value);
+
+    return 0;
+}
+
+int Quad_Lua::GetCornerRadius(lua_State* L)
+{
+    Quad* quad = CHECK_QUAD(L, 1);
+
+    lua_pushnumber(L, quad->GetCornerRadius());
+    return 1;
+}
+
+int Quad_Lua::SetBorderWidth(lua_State* L)
+{
+    Quad* quad = CHECK_QUAD(L, 1);
+    float value = CHECK_NUMBER(L, 2);
+
+    quad->SetBorderWidth(value);
+
+    return 0;
+}
+
+int Quad_Lua::GetBorderWidth(lua_State* L)
+{
+    Quad* quad = CHECK_QUAD(L, 1);
+
+    lua_pushnumber(L, quad->GetBorderWidth());
+    return 1;
+}
+
+int Quad_Lua::SetBorderColor(lua_State* L)
+{
+    Quad* quad = CHECK_QUAD(L, 1);
+    glm::vec4 value = CHECK_VECTOR(L, 2);
+
+    quad->SetBorderColor(value);
+
+    return 0;
+}
+
+int Quad_Lua::GetBorderColor(lua_State* L)
+{
+    Quad* quad = CHECK_QUAD(L, 1);
+
+    Vector_Lua::Create(L, quad->GetBorderColor());
+    return 1;
+}
+
 void Quad_Lua::Bind()
 {
     lua_State* L = GetLua();
@@ -109,6 +163,18 @@ void Quad_Lua::Bind()
     REGISTER_TABLE_FUNC(L, mtIndex, SetUvOffset);
 
     REGISTER_TABLE_FUNC(L, mtIndex, GetUvOffset);
+
+    REGISTER_TABLE_FUNC(L, mtIndex, SetCornerRadius);
+
+    REGISTER_TABLE_FUNC(L, mtIndex, GetCornerRadius);
+
+    REGISTER_TABLE_FUNC(L, mtIndex, SetBorderWidth);
+
+    REGISTER_TABLE_FUNC(L, mtIndex, GetBorderWidth);
+
+    REGISTER_TABLE_FUNC(L, mtIndex, SetBorderColor);
+
+    REGISTER_TABLE_FUNC(L, mtIndex, GetBorderColor);
 
     lua_pop(L, 1);
     OCT_ASSERT(lua_gettop(L) == 0);

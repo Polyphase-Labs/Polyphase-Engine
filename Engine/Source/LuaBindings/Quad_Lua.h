@@ -22,6 +22,12 @@ struct Quad_Lua
     static int GetUvScale(lua_State* L);
     static int SetUvOffset(lua_State* L);
     static int GetUvOffset(lua_State* L);
+    static int SetCornerRadius(lua_State* L);
+    static int GetCornerRadius(lua_State* L);
+    static int SetBorderWidth(lua_State* L);
+    static int GetBorderWidth(lua_State* L);
+    static int SetBorderColor(lua_State* L);
+    static int GetBorderColor(lua_State* L);
 
     static void Bind();
 };
