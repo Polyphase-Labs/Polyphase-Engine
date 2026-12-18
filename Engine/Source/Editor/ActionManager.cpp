@@ -4494,7 +4494,10 @@ void ActionManager::BuildPhase1()
                 ? std::string("clean assembleRelease")
                 : std::string("assembleRelease");
 #if PLATFORM_WINDOWS
-            std::string gradleCmd = "cd " + gradleDir + " && gradlew.bat " + gradleTasks;
+            // /d: the engine and the project can be on different drives, and a
+            // plain `cd` to another drive leaves cmd where it was, so
+            // gradlew.bat was "not recognized".
+            std::string gradleCmd = "cd /d \"" + gradleDir + "\" && gradlew.bat " + gradleTasks;
 #else
             std::string gradleCmd = "cd " + gradleDir + " && \"./gradlew " + gradleTasks + "\"";
 #endif

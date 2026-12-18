@@ -134,7 +134,7 @@ The open scene stays open across a scene import.
 | POST | `/api/nodes/<name>/properties/resize`, `/api/assets/<name>/properties/resize` | Resize an array property |
 | POST | `/api/assets/directories` | Create asset folders. `directory: ""` on `POST /api/assets` and `/api/assets/import` means the asset root |
 | POST | `/api/directories/delete` | `{path, recursive}`. A folder holding assets needs `recursive: true`. Tabs on its scenes close; the scene you're on refuses, and so does the project root |
-| POST | `/api/assets/<name>/move` | `{directory, name}`, either or both |
+| POST | `/api/assets/<name>/move` | `{directory, name}`, either or both. A new name renames the `.oct` file too (the asset is saved), so it lasts past a restart and into builds. A name another asset has is refused, and so is renaming an engine asset |
 | POST | `/api/assets/<name>/copy` | `{name, directory}`: a save-as, with its own uuid |
 | GET, POST | `/api/scripts`, `/api/scripts/read`, `/api/scripts/write`, `/api/scripts/reload` | Lua under `Scripts/`. Write refuses code that doesn't compile unless `force` is set |
 | POST | `/api/lua/eval` | `{code}` in the live Lua state; returns the results as strings |

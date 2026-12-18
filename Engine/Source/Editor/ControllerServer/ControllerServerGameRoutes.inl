@@ -731,14 +731,28 @@ static void RegisterGameRoutes(ControllerApp& app, ControllerServer* server)
             }
             if (parsed.has("name") && std::string(parsed["name"].s()) != stub->mName)
             {
+                const std::string newName = parsed["name"].s();
+                if (stub->mEngineAsset)
+                {
+                    return ErrorJson("Engine assets can't be renamed: " + assetName).dump();
+                }
+                if (AssetManager::Get()->DoesAssetExist(newName))
+                {
+                    return ErrorJson("An asset is already called " + newName).dump();
+                }
                 if (stub->mAsset == nullptr)
                 {
                     AssetManager::Get()->LoadAsset(*stub);
                 }
-                if (stub->mAsset == nullptr || !AssetManager::Get()->RenameAsset(stub->mAsset, parsed["name"].s()))
+                if (stub->mAsset == nullptr || !AssetManager::Get()->RenameAsset(stub->mAsset, newName))
                 {
                     return ErrorJson("Could not rename " + assetName).dump();
                 }
+                // RenameAsset only renames in memory. Saving writes <newName>.oct and removes
+                // the old file, as the asset browser's Rename does; without it the asset gets
+                // its old name back from the file on the next load (a restart, a headless build,
+                // the packaged game).
+                AssetManager::Get()->SaveAsset(*stub);
             }
             crow::json::wvalue j;
             j["success"] = true;
