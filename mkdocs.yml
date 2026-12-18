@@ -178,6 +178,7 @@ nav:
           - Loading Menu: Lua/Systems/LoadingMenu.md
           - Audio: Lua/Systems/Audio.md
           - Network: Lua/Systems/Network.md
+          - Bluetooth: Lua/Systems/Bluetooth.md
           - Timer Manager: Lua/Systems/TimerManager.md
           - Signal Bus: Lua/Systems/SignalBus.md
           - System: Lua/Systems/System.md

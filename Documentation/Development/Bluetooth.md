@@ -76,6 +76,38 @@ UUIDs are four lower case hex digits.
 
 `Bluetooth.RemoveStaleDevices(seconds)` drops devices that have gone quiet.
 
+Every function and field is listed in the
+[Bluetooth Lua API reference](../Lua/Systems/Bluetooth.md).
+
+## Recognising trackers
+
+Item trackers say what they are in their adverts. These are the layouts tracker
+detectors use. Apple and Google do not document them, so they can change.
+
+| Tracker | How to tell |
+|---------|-------------|
+| Apple Find My (AirTag, AirPods, third-party Find My tags) | `companyId == 0x004C` and the first `manufacturerData` byte is `0x12`. |
+| AirTag | Find My as above, and byte 3 (the status byte) has `0x10` in its `0x30` bits: `string.byte(data, 3) & 0x30 == 0x10`. `0x20` is a third-party Find My tag, `0x30` AirPods, `0x00` another Apple device. |
+| Google Find Hub tags | `serviceData["feaa"]` whose first byte is `0x40` or `0x41`. Other first bytes are ordinary Eddystone beacons. |
+| Tile | Service data or a service UUID `feed`, `feec` or `fd84`. |
+| iBeacon | `companyId == 0x004C` and `manufacturerData` starts `0x02 0x15`. |
+
+```lua
+local function IsAirTag(dev)
+    local data = dev.manufacturerData
+    return dev.companyId == 0x004C and data ~= nil and #data >= 3
+        and string.byte(data, 1) == 0x12
+        and (string.byte(data, 3) & 0x30) == 0x10
+end
+```
+
+An AirTag sends a long Find My advert (`12 19 ...`) when it is away from its
+owner, and a short one (`12 02 ...`) when its owner's iPhone is near. Near its
+owner it advertises less often, so it can take a while to appear. Find My, Find
+Hub and Tile devices change their address every few minutes to hours, so the same
+tag shows up under a new `id`; match it again by kind and by when the old one
+went quiet.
+
 ## Things to know
 
 - Signal strength gives distance only roughly and gives no direction. Smooth it
