@@ -2,12 +2,20 @@ package com.you.appname;
 
 import android.Manifest;
 import android.app.NativeActivity;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothManager;
+import android.bluetooth.le.BluetoothLeScanner;
+import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanRecord;
+import android.bluetooth.le.ScanResult;
+import android.bluetooth.le.ScanSettings;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.net.wifi.WifiManager;
 import android.net.wifi.WifiManager.MulticastLock;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.View;
@@ -32,6 +40,7 @@ import androidx.core.view.WindowInsetsCompat;
 // databinding package moves, and the import breaks. The binding field was never
 // used — removed entirely, along with viewBinding in build.gradle.
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -42,6 +51,7 @@ import java.net.URL;
 import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
+import java.util.List;
 import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
@@ -173,6 +183,11 @@ public class PolyphaseActivity extends NativeActivity {
         {
             boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
             cameraPermissionState = granted ? 1 : 0;
+        }
+        else if (requestCode == BLE_PERMISSION_REQUEST_CODE)
+        {
+            // bleGetState() re-reads the real grant; this only ends the wait.
+            blePermissionPending = false;
         }
     }
 
@@ -465,6 +480,228 @@ public class PolyphaseActivity extends NativeActivity {
         if (wrapper.connection != null)
         {
             wrapper.connection.disconnect();
+        }
+    }
+
+    // ===== Bluetooth LE scan (native Bluetooth_Android.cpp bridge) ==========
+    //
+    // Poll based, like the camera and HTTP bridges: native calls these and
+    // nothing here calls back into native. Scan results arrive on the main
+    // looper and are packed into a byte queue that native empties with
+    // bleDrain(). Packed advert: u8 addressLength, address (ASCII), i8 rssi,
+    // u8 connectable, u16 payloadLength (little endian), raw advertising bytes.
+    //
+    // Location permission is asked for on every Android version. From Android
+    // 12 the scan permission alone is enough to scan, but the OS then hides
+    // beacons from the results unless location is granted too.
+    private static final int BLE_PERMISSION_REQUEST_CODE = 4243;
+    private static final int BLE_MAX_QUEUED_BYTES = 256 * 1024;
+    private volatile boolean blePermissionPending = false;
+    private final Object bleLock = new Object();
+    private ByteArrayOutputStream bleQueue = new ByteArrayOutputStream();
+    private BluetoothLeScanner bleScanner;
+    private ScanCallback bleCallback;
+
+    private String[] bleRequiredPermissions()
+    {
+        if (Build.VERSION.SDK_INT >= 31)
+        {
+            return new String[] { Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.ACCESS_FINE_LOCATION };
+        }
+        return new String[] { Manifest.permission.ACCESS_FINE_LOCATION };
+    }
+
+    private boolean bleHasPermissions()
+    {
+        for (String permission : bleRequiredPermissions())
+        {
+            if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private BluetoothAdapter bleAdapter()
+    {
+        BluetoothManager manager = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+        return (manager != null) ? manager.getAdapter() : null;
+    }
+
+    // 0 unknown (permission prompt open), 1 unsupported, 2 unauthorized, 3 off, 4 ready.
+    public int bleGetState()
+    {
+        try
+        {
+            if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE))
+            {
+                return 1;
+            }
+            BluetoothAdapter adapter = bleAdapter();
+            if (adapter == null)
+            {
+                return 1;
+            }
+            if (!bleHasPermissions())
+            {
+                return blePermissionPending ? 0 : 2;
+            }
+            return adapter.isEnabled() ? 4 : 3;
+        }
+        catch (SecurityException e)
+        {
+            return 2;
+        }
+    }
+
+    public void bleRequestPermission()
+    {
+        if (bleHasPermissions() || blePermissionPending)
+        {
+            return;
+        }
+        blePermissionPending = true;
+        final String[] permissions = bleRequiredPermissions();
+        runOnUiThread(new Runnable() {
+            public void run() {
+                requestPermissions(permissions, BLE_PERMISSION_REQUEST_CODE);
+            }
+        });
+    }
+
+    public boolean bleStartScan(boolean active)
+    {
+        try
+        {
+            if (bleGetState() != 4)
+            {
+                return false;
+            }
+            bleStopScan();
+
+            BluetoothAdapter adapter = bleAdapter();
+            final BluetoothLeScanner scanner = (adapter != null) ? adapter.getBluetoothLeScanner() : null;
+            if (scanner == null)
+            {
+                return false;
+            }
+
+            final ScanCallback callback = new ScanCallback() {
+                @Override
+                public void onScanResult(int callbackType, ScanResult result) {
+                    bleQueueResult(result);
+                }
+
+                @Override
+                public void onBatchScanResults(List<ScanResult> results) {
+                    for (ScanResult result : results) {
+                        bleQueueResult(result);
+                    }
+                }
+
+                @Override
+                public void onScanFailed(int errorCode) {
+                    Log.d("Polyphase", "Bluetooth scan failed: " + errorCode);
+                }
+            };
+
+            // Android always scans actively; LOW_LATENCY gives the steady
+            // stream of readings that signal strength tracking needs.
+            ScanSettings settings = new ScanSettings.Builder()
+                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                    .build();
+
+            scanner.startScan(null, settings, callback);
+            bleScanner = scanner;
+            bleCallback = callback;
+            return true;
+        }
+        catch (SecurityException e)
+        {
+            Log.d("Polyphase", "bleStartScan: " + e.getMessage());
+            return false;
+        }
+        catch (IllegalStateException e)
+        {
+            // The adapter was switched off between the check and the call.
+            return false;
+        }
+    }
+
+    public void bleStopScan()
+    {
+        try
+        {
+            if (bleScanner != null && bleCallback != null)
+            {
+                bleScanner.stopScan(bleCallback);
+            }
+        }
+        catch (SecurityException e)
+        {
+            // Permission was revoked while scanning; nothing left to stop.
+        }
+        catch (IllegalStateException e)
+        {
+            // Adapter is off; the scan is already gone.
+        }
+        bleScanner = null;
+        bleCallback = null;
+    }
+
+    public byte[] bleDrain()
+    {
+        synchronized (bleLock)
+        {
+            if (bleQueue.size() == 0)
+            {
+                return null;
+            }
+            byte[] packed = bleQueue.toByteArray();
+            bleQueue.reset();
+            return packed;
+        }
+    }
+
+    private void bleQueueResult(ScanResult result)
+    {
+        if (result == null || result.getDevice() == null)
+        {
+            return;
+        }
+
+        String address = result.getDevice().getAddress();
+        if (address == null)
+        {
+            return;
+        }
+        byte[] addressBytes = address.getBytes();
+
+        ScanRecord record = result.getScanRecord();
+        byte[] payload = (record != null) ? record.getBytes() : null;
+        int payloadLength = (payload != null) ? Math.min(payload.length, 0xFFFF) : 0;
+
+        int rssi = Math.max(-127, Math.min(126, result.getRssi()));
+        boolean connectable = (Build.VERSION.SDK_INT >= 26) && result.isConnectable();
+
+        synchronized (bleLock)
+        {
+            // Native has stopped draining (paused or hung): drop, don't grow.
+            if (bleQueue.size() > BLE_MAX_QUEUED_BYTES)
+            {
+                return;
+            }
+            bleQueue.write(addressBytes.length);
+            bleQueue.write(addressBytes, 0, addressBytes.length);
+            bleQueue.write(rssi);
+            bleQueue.write(connectable ? 1 : 0);
+            bleQueue.write(payloadLength & 0xFF);
+            bleQueue.write((payloadLength >> 8) & 0xFF);
+            if (payloadLength > 0)
+            {
+                bleQueue.write(payload, 0, payloadLength);
+            }
         }
     }
 }

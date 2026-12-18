@@ -129,7 +129,7 @@ LDFLAGS	=	-g $(MACHDEP) -Wl,-map,$(notdir $@).map -rdynamic -Wl,-rpath,@loader_p
 #---------------------------------------------------------------------------------
 # any extra libraries we wish to link with the project
 #---------------------------------------------------------------------------------
-LIBS	:=	$(LINK_ENGINE) -lspirv-cross-core -lshaderc_combined -lvulkan -lBullet -lpthread -lm -framework Cocoa -framework Metal -framework QuartzCore -framework IOKit -framework GameController -framework AudioToolbox -framework CoreAudio -framework Security -framework CoreFoundation -framework Carbon $(ADDON_LIBDIR) $(ADDON_LIBS)
+LIBS	:=	$(LINK_ENGINE) -lspirv-cross-core -lshaderc_combined -lvulkan -lBullet -lpthread -lm -framework Cocoa -framework Metal -framework QuartzCore -framework IOKit -framework GameController -framework CoreBluetooth -framework AudioToolbox -framework CoreAudio -framework Security -framework CoreFoundation -framework Carbon $(ADDON_LIBDIR) $(ADDON_LIBS)
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing

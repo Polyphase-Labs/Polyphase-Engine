@@ -113,9 +113,9 @@ LDFLAGS	=	-g $(MACHDEP) -Wl,-map,$(notdir $@).map -rdynamic -Wl,-rpath,@loader_p
 # system-provided shared libs the exe genuinely needs at its own boundary.
 #---------------------------------------------------------------------------------
 ifneq ($(strip $(POLYPHASE_SHARED)),)
-LIBS	:=	$(LINK_ENGINE) -lvulkan -lpthread -lm -ldl -framework Cocoa -framework Metal -framework QuartzCore -framework IOKit -framework GameController -framework AudioToolbox -framework CoreAudio -framework Security -framework CoreFoundation -framework Carbon
+LIBS	:=	$(LINK_ENGINE) -lvulkan -lpthread -lm -ldl -framework Cocoa -framework Metal -framework QuartzCore -framework IOKit -framework GameController -framework CoreBluetooth -framework AudioToolbox -framework CoreAudio -framework Security -framework CoreFoundation -framework Carbon
 else
-LIBS	:=	$(LINK_ENGINE) -lspirv-cross-core -lshaderc_combined -lvulkan -lAssimp -lBullet -lgit2 -liconv -framework GSS -lpthread -lm -framework Cocoa -framework Metal -framework QuartzCore -framework IOKit -framework GameController -framework AudioToolbox -framework CoreAudio -framework Security -framework CoreFoundation -framework Carbon
+LIBS	:=	$(LINK_ENGINE) -lspirv-cross-core -lshaderc_combined -lvulkan -lAssimp -lBullet -lgit2 -liconv -framework GSS -lpthread -lm -framework Cocoa -framework Metal -framework QuartzCore -framework IOKit -framework GameController -framework CoreBluetooth -framework AudioToolbox -framework CoreAudio -framework Security -framework CoreFoundation -framework Carbon
 endif
 
 #---------------------------------------------------------------------------------

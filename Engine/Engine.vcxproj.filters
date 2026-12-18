@@ -108,6 +108,18 @@
     <Filter Include="Source Files\Serial\Stub">
       <UniqueIdentifier>{a1b2c3d4-0001-4001-8001-000000000004}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\Bluetooth">
+      <UniqueIdentifier>{a1b2c3d4-0002-4001-8001-000000000001}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\Bluetooth\Windows">
+      <UniqueIdentifier>{a1b2c3d4-0002-4001-8001-000000000002}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\Bluetooth\Android">
+      <UniqueIdentifier>{a1b2c3d4-0002-4001-8001-000000000003}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\Bluetooth\Mac">
+      <UniqueIdentifier>{a1b2c3d4-0002-4001-8001-000000000004}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files\Engine\Nodes">
       <UniqueIdentifier>{0c1dc114-d792-49eb-bb9d-a0f98b94f95d}</UniqueIdentifier>
     </Filter>
@@ -514,6 +526,33 @@
     </ClInclude>
     <ClInclude Include="Source\Serial\SerialTypes.h">
       <Filter>Source Files\Serial</Filter>
+    </ClInclude>
+    <ClCompile Include="Source\Bluetooth\Windows\Bluetooth_Windows.cpp">
+      <Filter>Source Files\Bluetooth\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Bluetooth\Android\Bluetooth_Android.cpp">
+      <Filter>Source Files\Bluetooth\Android</Filter>
+    </ClCompile>
+    <None Include="Source\Bluetooth\Mac\Bluetooth_Mac.mm">
+      <Filter>Source Files\Bluetooth\Mac</Filter>
+    </None>
+    <ClInclude Include="Source\Bluetooth\Bluetooth.h">
+      <Filter>Source Files\Bluetooth</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Bluetooth\BluetoothTypes.h">
+      <Filter>Source Files\Bluetooth</Filter>
+    </ClInclude>
+    <ClCompile Include="Source\Engine\BluetoothManager.cpp">
+      <Filter>Source Files\Engine</Filter>
+    </ClCompile>
+    <ClInclude Include="Source\Engine\BluetoothManager.h">
+      <Filter>Source Files\Engine</Filter>
+    </ClInclude>
+    <ClCompile Include="Source\LuaBindings\Bluetooth_Lua.cpp">
+      <Filter>Source Files\LuaBindings</Filter>
+    </ClCompile>
+    <ClInclude Include="Source\LuaBindings\Bluetooth_Lua.h">
+      <Filter>Source Files\LuaBindings</Filter>
     </ClInclude>
     <ClCompile Include="Source\Engine\SerialManager.cpp">
       <Filter>Source Files\Engine</Filter>

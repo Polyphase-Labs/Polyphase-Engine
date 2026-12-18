@@ -1148,6 +1148,7 @@
     <ClCompile Include="Source\Engine\NetMsg.cpp" />
     <ClCompile Include="Source\Engine\NetworkManager.cpp" />
     <ClCompile Include="Source\Engine\SerialManager.cpp" />
+    <ClCompile Include="Source\Engine\BluetoothManager.cpp" />
     <ClCompile Include="Source\Engine\WindowManager.cpp" />
     <ClCompile Include="Source\Engine\ToolTipManager.cpp" />
     <ClCompile Include="Source\Engine\NodePath.cpp" />
@@ -1377,6 +1378,7 @@
     <ClCompile Include="Source\LuaBindings\Network_Lua.cpp" />
     <ClCompile Include="Source\LuaBindings\WebSocket_Lua.cpp" />
     <ClCompile Include="Source\LuaBindings\Serial_Lua.cpp" />
+    <ClCompile Include="Source\LuaBindings\Bluetooth_Lua.cpp" />
     <ClCompile Include="Source\LuaBindings\Particle3d_Lua.cpp" />
     <ClCompile Include="Source\LuaBindings\ParticleSystemInstance_Lua.cpp" />
     <ClCompile Include="Source\LuaBindings\ParticleSystem_Lua.cpp" />
@@ -1465,6 +1467,11 @@
     <ClCompile Include="Source\Serial\Stub\Serial_Stub.cpp" />
     <ClInclude Include="Source\Serial\Serial.h" />
     <ClInclude Include="Source\Serial\SerialTypes.h" />
+    <ClCompile Include="Source\Bluetooth\Windows\Bluetooth_Windows.cpp" />
+    <ClCompile Include="Source\Bluetooth\Android\Bluetooth_Android.cpp" />
+    <None Include="Source\Bluetooth\Mac\Bluetooth_Mac.mm" />
+    <ClInclude Include="Source\Bluetooth\Bluetooth.h" />
+    <ClInclude Include="Source\Bluetooth\BluetoothTypes.h" />
     <ClCompile Include="Source\System\3DS\System_3DS.cpp" />
     <ClCompile Include="Source\System\Android\System_Android.cpp" />
     <ClCompile Include="Source\System\Dolphin\System_Dolphin.cpp" />
@@ -1790,6 +1797,7 @@
     <ClInclude Include="Source\Engine\NetMsg.h" />
     <ClInclude Include="Source\Engine\NetworkManager.h" />
     <ClInclude Include="Source\Engine\SerialManager.h" />
+    <ClInclude Include="Source\Engine\BluetoothManager.h" />
     <ClInclude Include="Source\Engine\WindowManager.h" />
     <ClInclude Include="Source\Engine\ToolTipManager.h" />
     <ClInclude Include="Source\Engine\NodePath.h" />
@@ -2022,6 +2030,7 @@
     <ClInclude Include="Source\LuaBindings\Network_Lua.h" />
     <ClInclude Include="Source\LuaBindings\WebSocket_Lua.h" />
     <ClInclude Include="Source\LuaBindings\Serial_Lua.h" />
+    <ClInclude Include="Source\LuaBindings\Bluetooth_Lua.h" />
     <ClInclude Include="Source\LuaBindings\Particle3d_Lua.h" />
     <ClInclude Include="Source\LuaBindings\ParticleSystemInstance_Lua.h" />
     <ClInclude Include="Source\LuaBindings\ParticleSystem_Lua.h" />

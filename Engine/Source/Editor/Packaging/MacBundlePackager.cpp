@@ -122,6 +122,10 @@ namespace MacBundlePackager
             p += "\t<key>LSApplicationCategoryType</key>\n\t<string>public.app-category.games</string>\n";
             p += "\t<key>NSHighResolutionCapable</key>\n\t<true/>\n";
             p += "\t<key>NSSupportsAutomaticGraphicsSwitching</key>\n\t<true/>\n";
+            // macOS kills an app that touches CoreBluetooth without this key, and
+            // Bluetooth_Mac.mm refuses to scan when it is missing. The prompt only
+            // appears if the game actually asks for Bluetooth.
+            p += "\t<key>NSBluetoothAlwaysUsageDescription</key>\n\t<string>Finds nearby Bluetooth devices.</string>\n";
             p += "</dict>\n</plist>\n";
             return p;
         }

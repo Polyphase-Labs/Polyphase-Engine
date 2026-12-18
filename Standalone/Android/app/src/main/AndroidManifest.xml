@@ -13,6 +13,17 @@
          install. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- Bluetooth LE scanning (Engine/Source/Bluetooth). Asked for at runtime,
+         and only when a game calls Bluetooth.RequestPermission(). Location is
+         listed on every version: without it Android 12+ hides beacons from
+         scan results, and Android 11 and older return nothing at all.
+         required=false so devices without Bluetooth LE can still install. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <application
         android:allowBackup="true"

@@ -112,6 +112,7 @@ SOURCES		:=	Source \
 				Source/Network/Http/Backends \
 				Source/Serial \
 				Source/Serial/Mac \
+				Source/Bluetooth/Mac \
 				Source/LuaBindings \
 				../External/Lua \
 				../External/Vorbis \
@@ -183,7 +184,7 @@ LDFLAGS	=	-g $(MACHDEP) -Wl,-map,$(notdir $@).map
 #---------------------------------------------------------------------------------
 # any extra libraries we wish to link with the project
 #---------------------------------------------------------------------------------
-LIBS	:=	-lvulkan -lpthread -lm -ldl -framework Cocoa -framework Metal -framework QuartzCore -framework IOKit -framework GameController -framework AudioToolbox -framework CoreAudio -framework Security -framework CoreFoundation -framework Carbon
+LIBS	:=	-lvulkan -lpthread -lm -ldl -framework Cocoa -framework Metal -framework QuartzCore -framework IOKit -framework GameController -framework CoreBluetooth -framework AudioToolbox -framework CoreAudio -framework Security -framework CoreFoundation -framework Carbon
 
 # When building libPolyphaseEditor.dylib (editor shared runtime), link the editor's
 # static deps directly INTO the .so so the editor exe doesn't have to re-link

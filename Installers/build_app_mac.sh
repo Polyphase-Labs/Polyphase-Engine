@@ -144,6 +144,8 @@ cat > "$APP/Contents/Info.plist" <<EOF
 	<true/>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
 	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Lets projects that use Bluetooth find nearby devices while you test them in the editor.</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

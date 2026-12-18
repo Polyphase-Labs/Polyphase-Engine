@@ -48,6 +48,7 @@
 #include "Network/Http/HttpClient.h"
 #include "Network/WebSocketClient.h"
 #include "SerialManager.h"
+#include "BluetoothManager.h"
 #include "WindowManager.h"
 #include "ToolTipManager.h"
 #include "AudioManager.h"
@@ -662,6 +663,7 @@ bool Initialize()
     AssetManager::Create();
     NetworkManager::Create();
     SerialManager::Create();
+    BluetoothManager::Create();
     WindowManager::Create();
     ToolTipManager::Create();
     TweenManager::Create();
@@ -881,6 +883,7 @@ bool Initialize()
     }
     NetworkManager::Get()->Initialize();
     SerialManager::Get()->Initialize();
+    BluetoothManager::Get()->Initialize();
 
 #if EDITOR
     // Initialize FileWatcher for script hot-reloading
@@ -1143,6 +1146,11 @@ bool Update()
         SerialManager::Get()->PreTickUpdate(sClock.DeltaTime());
     }
 
+    {
+        SCOPED_FRAME_STAT("BluetoothPre");
+        BluetoothManager::Get()->PreTickUpdate(sClock.DeltaTime());
+    }
+
     // Update PlayerInputSystem after raw input and clock
     if (PlayerInputSystem::Get() != nullptr)
     {
@@ -1368,6 +1376,7 @@ void Shutdown()
 
     NetworkManager::Get()->Shutdown();
     SerialManager::Get()->Shutdown();
+    BluetoothManager::Get()->Shutdown();
     GetLoadingMenu()->ForceClose();
     GetSignalBus()->Clear();
 
@@ -1403,6 +1412,7 @@ void Shutdown()
     WindowManager::Destroy();
     NetworkManager::Destroy();
     SerialManager::Destroy();
+    BluetoothManager::Destroy();
     Renderer::Destroy();
     AssetManager::Destroy();
 

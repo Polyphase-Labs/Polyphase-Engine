@@ -112,6 +112,7 @@ nav:
       - Save Data: Development/SaveData.md
       - Serial:
           - Overview: Development/Serial.md
+      - Bluetooth: Development/Bluetooth.md
       - Native Addons:
           - Overview: Development/NativeAddon/NativeAddon.md
           - General Examples:
