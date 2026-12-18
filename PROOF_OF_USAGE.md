@@ -13,6 +13,7 @@ purpose, a single row covering the period is enough.
 | System | Operator | Date and Time (UTC) | What | Purpose | Contact | Provenance Hash |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | ExampleModel v2 | AI Corp | 2026-08-12T14:30:00Z | whole repository | training | contact@aicorp.com | `471e3dc7467c3c9f83be8199e5ed76b2635a0aefc86b2e3679ffc836fc9c741c` |
+| Claude Fable 5.2 (Claude Code) | Helworks | 2026-12-08T21:23:39Z | whole repository | inference (reference reading while developing a game engine) | https://github.com/helworks | `9f59568b14d20818cce6b35fced50050219e9a6fdde56e9b326fe8aba924abb1` |
 
 <!-- The example row's hash is the real digest of its own four fields against
      https://github.com/Polyphase-Labs/Polyphase-Engine, so it does not match this repository's URL - it is an
